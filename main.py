@@ -256,7 +256,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/adaylar - Bitmiş 2/1 ve 1/2 maçları\n"
         "/aralik - Tam bir sıra boşluğunu dolduran maçlar\n"
         "/eslesme - Üç sıralamadan ikisi eşleşen maçlar\n"
-        "/3luk - Son üç günün sıralama boşlukları"
+        "/3luk - Son üç günün sıralama boşlukları\n"
+        "/2li - Çapraz sıra eşleşmeleri"
     )
 
 
@@ -463,6 +464,131 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🏆 Lig sırası: {match['lig_sira']}\n"
             f"✅ Eşleşme:\n"
             f"{chr(10).join(match['eslesenler'])}"
+        )
+
+    await mesaj_gonder(update, lines)
+
+
+# 2LI: SAAT 07 VE LIG CAPRAZ SIRA ESLESMESI
+async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+
+    if result is None:
+        return
+
+    total, iddaa_total, lig, saat, saat07, adaylar, now = result
+
+    lig_sira = {
+        m["id"]: i for i, m in enumerate(lig, 1)
+    }
+
+    saat07_sira = gunluk_sira_haritasi(saat07)
+
+    # Sadece başlamamış maçları al.
+    baslamamis_lig = {
+        m["id"]: m
+        for m in lig
+        if m["datetime"] is not None and m["datetime"] > now
+    }
+
+    baslamamis_saat07 = {
+        m["id"]: m
+        for m in saat07
+        if m["datetime"] is not None and m["datetime"] > now
+    }
+
+    # Lig sırasına göre başlamamış maçları bul.
+    lig_sira_eslesmesi = {}
+
+    for match_id, match in baslamamis_lig.items():
+        sira = lig_sira.get(match_id)
+
+        if sira is not None:
+            lig_sira_eslesmesi[sira] = match
+
+    bulunan_ciftler = []
+    kontrol_edilenler = set()
+
+    # Saat 07 listesindeki maçları başlangıç noktası yap.
+    for a_id, a_mac in baslamamis_saat07.items():
+
+        a_saat07 = saat07_sira.get(a_id)
+        a_lig = lig_sira.get(a_id)
+
+        if a_saat07 is None or a_lig is None:
+            continue
+
+        # A maçının Saat 07 sırası, B maçının Lig sırasına eşit olmalı.
+        b_mac = lig_sira_eslesmesi.get(a_saat07)
+
+        if b_mac is None:
+            continue
+
+        b_id = b_mac["id"]
+
+        # Aynı maç kendisiyle eşleşemez.
+        if a_id == b_id:
+            continue
+
+        # B maçının Saat 07 sırası, A maçının Lig sırasına eşit olmalı.
+        b_saat07 = saat07_sira.get(b_id)
+
+        if b_saat07 != a_lig:
+            continue
+
+        # Aynı çifti iki kez göstermemek için.
+        cift_anahtari = tuple(sorted((a_id, b_id)))
+
+        if cift_anahtari in kontrol_edilenler:
+            continue
+
+        kontrol_edilenler.add(cift_anahtari)
+
+        bulunan_ciftler.append({
+            "saat07_mac": a_mac,
+            "lig_mac": b_mac,
+            "saat07_sira": a_saat07,
+            "saat07_mac_lig_sira": a_lig,
+            "lig_mac_saat07_sira": b_saat07,
+            "lig_sira": lig_sira.get(b_id)
+        })
+
+    if not bulunan_ciftler:
+        await update.message.reply_text(
+            "🔍 ÇAPRAZ SIRA EŞLEŞMESİ BULUNAMADI."
+        )
+        return
+
+    bulunan_ciftler.sort(
+        key=lambda x: x["saat07_mac"]["datetime"]
+    )
+
+    lines = [
+        "🔁 2Lİ ÇAPRAZ SIRA RADAR",
+        f"Bulunan eşleşme çifti: {len(bulunan_ciftler)}",
+        ""
+    ]
+
+    for no, cift in enumerate(bulunan_ciftler, 1):
+        a = cift["saat07_mac"]
+        b = cift["lig_mac"]
+
+        lines.append(
+            f"🔗 EŞLEŞME {no}\n\n"
+            f"🕖 SAAT 07 MAÇI\n"
+            f"🏟 {a['name']}\n"
+            f"📅 {a['date']}  🕒 {a['time']}\n"
+            f"🕖 Saat 07 sırası: {cift['saat07_sira']}\n"
+            f"🏆 Lig sırası: {cift['saat07_mac_lig_sira']}\n\n"
+            f"🏆 LİG MAÇI\n"
+            f"🏟 {b['name']}\n"
+            f"📅 {b['date']}  🕒 {b['time']}\n"
+            f"🕖 Saat 07 sırası: {cift['lig_mac_saat07_sira']}\n"
+            f"🏆 Lig sırası: {cift['lig_sira']}\n\n"
+            f"✅ Çapraz eşleşme: "
+            f"{cift['saat07_sira']} = {cift['lig_sira']} | "
+            f"{cift['saat07_mac_lig_sira']} = "
+            f"{cift['lig_mac_saat07_sira']}"
         )
 
     await mesaj_gonder(update, lines)
@@ -691,6 +817,7 @@ def main():
     app.add_handler(CommandHandler("aralik", aralik))
     app.add_handler(CommandHandler("eslesme", eslesme))
     app.add_handler(CommandHandler("3luk", uc_luk))
+    app.add_handler(CommandHandler("2li", ikili))
 
     app.run_polling()
 

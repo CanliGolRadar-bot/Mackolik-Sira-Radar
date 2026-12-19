@@ -146,7 +146,7 @@ def mackolik_listeleri():
         if m["datetime"].hour >= 7
     ]
 
-    # Üç listedeki sıra numaralarını eşleştir
+    # Üç listedeki sıra numaraları
     lig_sira = {
         m["id"]: i for i, m in enumerate(lig_listesi, 1)
     }
@@ -159,7 +159,7 @@ def mackolik_listeleri():
         m["id"]: i for i, m in enumerate(saat_07_listesi, 1)
     }
 
-    # Geçmiş 2/1 ve 1/2 maçları
+    # Bitmiş 2/1 ve 1/2 maçları
     adaylar = []
 
     for match in lig_listesi:
@@ -184,43 +184,40 @@ def mackolik_listeleri():
     )
 
 
+# TAM OLARAK BİR SIRA BOŞLUĞUNU DOLDURAN MAÇLARI BUL
 def araliklari_bul(liste, liste_adi, now):
-    # Bu listedeki bitmiş 2/1 ve 1/2 maçlarının sıraları
-    referanslar = []
-
-    for index, match in enumerate(liste, 1):
-        if match["result"] in ("2/1", "1/2"):
-            referanslar.append(index)
-
     bulunanlar = {}
 
-    # Referans maçların arasındaki boşlukları bul
-    for i in range(len(referanslar) - 1):
-        onceki = referanslar[i]
-        sonraki = referanslar[i + 1]
+    # Her maçın hemen önceki ve sonraki sırasına bakılır.
+    for sira in range(2, len(liste)):
+        onceki = liste[sira - 2]
+        match = liste[sira - 1]
+        sonraki = liste[sira]
 
-        for sira in range(onceki + 1, sonraki):
-            match = liste[sira - 1]
+        # Önceki maç 2/1 veya 1/2 olmalı.
+        if onceki["result"] not in ("2/1", "1/2"):
+            continue
 
-            # Sadece başlamamış maçlar
-            if match["datetime"] is None:
-                continue
+        # Sonraki maç 2/1 veya 1/2 olmalı.
+        if sonraki["result"] not in ("2/1", "1/2"):
+            continue
 
-            if match["datetime"] <= now:
-                continue
+        # Ortadaki maç başlamamış olmalı.
+        if match["datetime"] is None or match["datetime"] <= now:
+            continue
 
-            match_id = match["id"]
+        match_id = match["id"]
 
-            if match_id not in bulunanlar:
-                bulunanlar[match_id] = {
-                    **match,
-                    "araliklar": []
-                }
+        if match_id not in bulunanlar:
+            bulunanlar[match_id] = {
+                **match,
+                "araliklar": []
+            }
 
-            bulunanlar[match_id]["araliklar"].append(
-                f"{liste_adi}: {onceki} - {sonraki} "
-                f"(Aradaki sıra: {sira})"
-            )
+        bulunanlar[match_id]["araliklar"].append(
+            f"{liste_adi}: {sira - 1} - {sira + 1} "
+            f"(Aradaki sıra: {sira})"
+        )
 
     return bulunanlar
 
@@ -244,7 +241,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "⚽ MACKOLİK SIRA RADAR\n\n"
         "/test - Veri bağlantısı\n"
         "/adaylar - Bitmiş 2/1 ve 1/2 maçları\n"
-        "/aralik - Aradaki boşlukları dolduran başlamamış maçlar"
+        "/aralik - Tam bir sıra boşluğunu dolduran başlamamış maçlar"
     )
 
 
@@ -315,7 +312,6 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     total, iddaa_total, lig, saat, saat07, adaylar, now = result
 
-    # Her sıralamada boşlukları ayrı ayrı ara
     bulunanlar = {}
 
     listeler = [
@@ -324,6 +320,7 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ("Lig", lig)
     ]
 
+    # Üç sıralamayı birbirinden bağımsız kontrol et.
     for liste_adi, liste in listeler:
         sonuc = araliklari_bul(liste, liste_adi, now)
 
@@ -337,26 +334,27 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not bulunanlar:
         await update.message.reply_text(
-            "🔍 ARADAKİ BOŞLUKLARDA BAŞLAMAMIŞ MAÇ BULUNAMADI."
+            "🔍 TAM ARALIĞI DOLDURAN BAŞLAMAMIŞ MAÇ BULUNAMADI."
         )
         return
 
-    # Maçın üç listedeki gerçek sıra numaraları
+    # Üç listedeki gerçek sıra numaralarını eşleştir.
+    saat_sira = {
+        m["id"]: i for i, m in enumerate(saat, 1)
+    }
+
+    saat07_sira = {
+        m["id"]: i for i, m in enumerate(saat07, 1)
+    }
+
+    lig_sira = {
+        m["id"]: i for i, m in enumerate(lig, 1)
+    }
+
     for match in bulunanlar.values():
-        match["saat_sira"] = next(
-            (i for i, m in enumerate(saat, 1)
-             if m["id"] == match["id"]), "-"
-        )
-
-        match["saat07_sira"] = next(
-            (i for i, m in enumerate(saat07, 1)
-             if m["id"] == match["id"]), "-"
-        )
-
-        match["lig_sira"] = next(
-            (i for i, m in enumerate(lig, 1)
-             if m["id"] == match["id"]), "-"
-        )
+        match["saat_sira"] = saat_sira.get(match["id"], "-")
+        match["saat07_sira"] = saat07_sira.get(match["id"], "-")
+        match["lig_sira"] = lig_sira.get(match["id"], "-")
 
     sirali_maclar = sorted(
         bulunanlar.values(),
@@ -364,8 +362,8 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     lines = [
-        "🔎 ARALIK RADAR",
-        f"Aralığı dolduran başlamamış maç: {len(sirali_maclar)}",
+        "🔎 TAM ARALIK RADAR",
+        f"Tam boşluğu dolduran başlamamış maç: {len(sirali_maclar)}",
         ""
     ]
 
@@ -378,7 +376,7 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"⏱ Saat sırası: {match['saat_sira']}\n"
             f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
             f"🏆 Lig sırası: {match['lig_sira']}\n"
-            f"📌 Bulunduğu boşluk:\n{aralik_metni}"
+            f"📌 Tam doldurulan boşluk:\n{aralik_metni}"
         )
 
     await mesaj_gonder(update, lines)

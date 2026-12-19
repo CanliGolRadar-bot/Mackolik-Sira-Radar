@@ -146,7 +146,6 @@ def mackolik_listeleri():
         if m["datetime"].hour >= 7
     ]
 
-    # Üç listedeki sıra numaraları
     lig_sira = {
         m["id"]: i for i, m in enumerate(lig_listesi, 1)
     }
@@ -188,21 +187,17 @@ def mackolik_listeleri():
 def araliklari_bul(liste, liste_adi, now):
     bulunanlar = {}
 
-    # Her maçın hemen önceki ve sonraki sırasına bakılır.
     for sira in range(2, len(liste)):
         onceki = liste[sira - 2]
         match = liste[sira - 1]
         sonraki = liste[sira]
 
-        # Önceki maç 2/1 veya 1/2 olmalı.
         if onceki["result"] not in ("2/1", "1/2"):
             continue
 
-        # Sonraki maç 2/1 veya 1/2 olmalı.
         if sonraki["result"] not in ("2/1", "1/2"):
             continue
 
-        # Ortadaki maç başlamamış olmalı.
         if match["datetime"] is None or match["datetime"] <= now:
             continue
 
@@ -241,7 +236,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "⚽ MACKOLİK SIRA RADAR\n\n"
         "/test - Veri bağlantısı\n"
         "/adaylar - Bitmiş 2/1 ve 1/2 maçları\n"
-        "/aralik - Tam bir sıra boşluğunu dolduran başlamamış maçlar"
+        "/aralik - Tam bir sıra boşluğunu dolduran maçlar\n"
+        "/eslesme - Üç sıralamadan ikisi eşleşen maçlar"
     )
 
 
@@ -320,7 +316,6 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ("Lig", lig)
     ]
 
-    # Üç sıralamayı birbirinden bağımsız kontrol et.
     for liste_adi, liste in listeler:
         sonuc = araliklari_bul(liste, liste_adi, now)
 
@@ -338,7 +333,6 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Üç listedeki gerçek sıra numaralarını eşleştir.
     saat_sira = {
         m["id"]: i for i, m in enumerate(saat, 1)
     }
@@ -382,6 +376,98 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
+# YENİ KOMUT: ÜÇ SIRADAN HERHANGİ İKİSİ EŞLEŞEN MAÇLAR
+async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+
+    if result is None:
+        return
+
+    total, iddaa_total, lig, saat, saat07, adaylar, now = result
+
+    # Her listedeki maç sıra numaralarını hazırla.
+    saat_sira = {
+        m["id"]: i for i, m in enumerate(saat, 1)
+    }
+
+    saat07_sira = {
+        m["id"]: i for i, m in enumerate(saat07, 1)
+    }
+
+    lig_sira = {
+        m["id"]: i for i, m in enumerate(lig, 1)
+    }
+
+    bulunanlar = []
+
+    # Başlamamış maçları kontrol et.
+    for match in lig:
+        if match["datetime"] is None:
+            continue
+
+        if match["datetime"] <= now:
+            continue
+
+        match_id = match["id"]
+
+        siralar = [
+            ("Saat", saat_sira.get(match_id)),
+            ("Saat 07", saat07_sira.get(match_id)),
+            ("Lig", lig_sira.get(match_id))
+        ]
+
+        eslesenler = []
+
+        # Üç sıradan herhangi iki tanesi eşit mi?
+        for i in range(len(siralar)):
+            for j in range(i + 1, len(siralar)):
+                ad1, sira1 = siralar[i]
+                ad2, sira2 = siralar[j]
+
+                if sira1 is not None and sira2 is not None:
+                    if sira1 == sira2:
+                        eslesenler.append(
+                            f"{ad1} = {ad2}: {sira1}"
+                        )
+
+        if eslesenler:
+            bulunanlar.append({
+                **match,
+                "saat_sira": saat_sira.get(match_id, "-"),
+                "saat07_sira": saat07_sira.get(match_id, "-"),
+                "lig_sira": lig_sira.get(match_id, "-"),
+                "eslesenler": eslesenler
+            })
+
+    if not bulunanlar:
+        await update.message.reply_text(
+            "🔍 ÜÇ SIRADAN İKİSİ EŞLEŞEN BAŞLAMAMIŞ MAÇ BULUNAMADI."
+        )
+        return
+
+    bulunanlar.sort(key=lambda x: x["datetime"])
+
+    lines = [
+        "🎯 SIRA EŞLEŞME RADAR",
+        f"Eşleşen başlamamış maç: {len(bulunanlar)}",
+        ""
+    ]
+
+    for match in bulunanlar:
+        eslesme_metni = "\n".join(match["eslesenler"])
+
+        lines.append(
+            f"🏟 {match['name']}\n"
+            f"📅 {match['date']}  🕒 {match['time']}\n"
+            f"⏱ Saat sırası: {match['saat_sira']}\n"
+            f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
+            f"🏆 Lig sırası: {match['lig_sira']}\n"
+            f"✅ Eşleşme:\n{eslesme_metni}"
+        )
+
+    await mesaj_gonder(update, lines)
+
+
 def main():
     if not TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN değişkeni eksik.")
@@ -392,6 +478,7 @@ def main():
     app.add_handler(CommandHandler("test", test))
     app.add_handler(CommandHandler("adaylar", adaylar))
     app.add_handler(CommandHandler("aralik", aralik))
+    app.add_handler(CommandHandler("eslesme", eslesme))
 
     app.run_polling()
 

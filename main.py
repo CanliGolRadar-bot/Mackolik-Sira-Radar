@@ -4,10 +4,11 @@ import json
 import logging
 import requests
 
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes
 
 logging.basicConfig(level=logging.INFO)
 
@@ -43,36 +44,54 @@ def mackolik_test():
     )
 
     response.raise_for_status()
+    data = response.json()
 
-    try:
-        data = response.json()
-    except Exception:
-        return response.status_code, "JSON değil", response.text[:2500]
+    if not isinstance(data, dict):
+        return response.status_code, ["Bilinmeyen veri"], str(data)[:3000]
 
-    if isinstance(data, dict):
-        keys = list(data.keys())
-    else:
-        keys = ["Liste"]
+    main_data = data.get("data", {})
+
+    summary = {
+        "status": data.get("status"),
+        "data_alanlari": list(main_data.keys())
+    }
+
+    for key, value in main_data.items():
+        if isinstance(value, dict):
+            summary[key] = {
+                "kayit_sayisi": len(value),
+                "ilk_kayit": next(iter(value.items()), None)
+            }
+
+        elif isinstance(value, list):
+            summary[key] = {
+                "kayit_sayisi": len(value),
+                "ilk_kayit": value[0] if value else None
+            }
+
+        else:
+            summary[key] = str(value)[:300]
 
     result = json.dumps(
-        data,
+        summary,
         ensure_ascii=False,
-        indent=2
+        indent=2,
+        default=str
     )
 
-    return response.status_code, keys, result[:2800]
+    return response.status_code, list(summary.keys()), result[:3500]
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
-        "/test - İddaa veri bağlantısını kontrol et"
+        "/test - Maçkolik veri bağlantısını kontrol et"
     )
 
 
 async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🔍 Maçkolik İddaa verisi kontrol ediliyor..."
+        "🔍 MAÇKOLİK VERİLERİ İNCELENİYOR..."
     )
 
     try:
@@ -82,7 +101,7 @@ async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📡 MACKOLİK VERİ TESTİ\n\n"
             f"HTTP: {status}\n"
             f"Veri alanları: {keys}\n\n"
-            f"Gelen veri:\n{result}"
+            f"Veri özeti:\n{result}"
         )
 
         await update.message.reply_text(message[:4000])

@@ -21,7 +21,7 @@ MACKOLIK_URL = (
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 
 
-def mackolik_iddaa_test():
+def mackolik_listeleri():
     today = datetime.now(ISTANBUL).strftime("%Y-%m-%d")
 
     params = {
@@ -52,77 +52,177 @@ def mackolik_iddaa_test():
     iddaa_matches = []
 
     for match in matches_data.values():
-        if match.get("iddaaCode") is not None:
-            competition = competitions.get(
-                match.get("competitionId"), {}
+        if match.get("iddaaCode") is None:
+            continue
+
+        timestamp = match.get("mstUtc")
+
+        if timestamp:
+            match_datetime = datetime.fromtimestamp(
+                timestamp / 1000,
+                ISTANBUL
             )
+            match_time = match_datetime.strftime("%H:%M")
+            match_date = match_datetime.strftime("%d.%m")
+        else:
+            match_datetime = None
+            match_time = "--:--"
+            match_date = ""
 
-            timestamp = match.get("mstUtc")
-            if timestamp:
-                match_time = datetime.fromtimestamp(
-                    timestamp / 1000,
-                    ISTANBUL
-                ).strftime("%d.%m %H:%M")
-            else:
-                match_time = "Saat yok"
+        competition = competitions.get(
+            match.get("competitionId"), {}
+        )
 
-            iddaa_matches.append({
-                "name": match.get("matchName", "Bilinmeyen maç"),
-                "league": competition.get("name", "Lig bilinmiyor"),
-                "time": match_time,
-                "iddaa": match.get("iddaaCode"),
-                "order": match.get("sortOrder"),
-                "state": match.get("state")
-            })
+        iddaa_matches.append({
+            "name": match.get("matchName", "Bilinmeyen maç"),
+            "league": competition.get("name", "Lig bilinmiyor"),
+            "time": match_time,
+            "date": match_date,
+            "datetime": match_datetime,
+            "iddaa": match.get("iddaaCode"),
+            "order": match.get("sortOrder")
+        })
 
-    iddaa_matches.sort(
+    # 1. Maçkolik'in gönderdiği mevcut sıralama
+    lig_listesi = sorted(
+        iddaa_matches,
         key=lambda x: (
             x["order"] is None,
             x["order"] if x["order"] is not None else 0
         )
     )
 
-    return len(matches_data), iddaa_matches
+    # 2. 00:00'dan itibaren saat sıralaması
+    saat_listesi = sorted(
+        [m for m in iddaa_matches if m["datetime"] is not None],
+        key=lambda x: x["datetime"]
+    )
+
+    # 3. 07:00 ve sonrasındaki maçlar
+    saat_07_listesi = [
+        m for m in saat_listesi
+        if m["datetime"].hour >= 7
+    ]
+
+    return len(matches_data), lig_listesi, saat_listesi, saat_07_listesi
+
+
+def liste_mesaji(baslik, maclar):
+    lines = [
+        f"⚽ {baslik}",
+        f"Toplam maç: {len(maclar)}",
+        ""
+    ]
+
+    for index, match in enumerate(maclar, start=1):
+        lines.append(
+            f"{index}. {match['date']} {match['time']} | "
+            f"{match['name']}\n"
+            f"Lig: {match['league']} | "
+            f"İddaa: {match['iddaa']}"
+        )
+
+    return "\n\n".join(lines)
+
+
+async def mesaj_gonder(update, baslik, maclar):
+    message = liste_mesaji(baslik, maclar)
+
+    # Telegram mesaj sınırına göre parçalara ayır
+    parcalar = []
+    current = ""
+
+    for line in message.split("\n\n"):
+        if len(current) + len(line) + 2 > 3800:
+            parcalar.append(current)
+            current = line
+        else:
+            current = current + "\n\n" + line if current else line
+
+    if current:
+        parcalar.append(current)
+
+    for parca in parcalar:
+        await update.message.reply_text(parca)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
-        "/test - İddaa maçlarını listele"
+        "/test - Veri bağlantısını kontrol et\n"
+        "/lig - Lig sıralaması\n"
+        "/saat - 00:00 saat sıralaması\n"
+        "/saat07 - 07:00 ve sonrası\n"
+        "/listeler - Üç listeyi birlikte gönder"
     )
+
+
+async def verileri_al(update):
+    try:
+        return mackolik_listeleri()
+    except Exception as error:
+        await update.message.reply_text(
+            f"❌ MAÇKOLİK HATASI\n\n{str(error)[:1500]}"
+        )
+        return None
 
 
 async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+    if result is None:
+        return
+
+    total, lig, saat, saat07 = result
+
     await update.message.reply_text(
-        "🔍 İddaa maçları ayıklanıyor..."
+        "✅ MACKOLİK BAĞLANTISI BAŞARILI\n\n"
+        f"Toplam maç kaydı: {total}\n"
+        f"İddaa kodlu maç: {len(lig)}\n"
+        f"Lig listesi: {len(lig)}\n"
+        f"00:00 listesi: {len(saat)}\n"
+        f"07:00 sonrası: {len(saat07)}"
     )
 
-    try:
-        total, matches = mackolik_iddaa_test()
 
-        message = (
-            "⚽ MACKOLİK İDDAA RADAR\n\n"
-            f"Toplam maç kaydı: {total}\n"
-            f"İddaa kodlu maç: {len(matches)}\n\n"
-        )
+async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+    if result is None:
+        return
 
-        for index, match in enumerate(matches[:25], start=1):
-            message += (
-                f"{index}. {match['time']} | {match['name']}\n"
-                f"Lig: {match['league']}\n"
-                f"İddaa kodu: {match['iddaa']}\n"
-                f"Sıra: {match['order']}\n\n"
-            )
+    await mesaj_gonder(update, "İDDAA - LİG SIRALAMASI", result[1])
 
-        if not matches:
-            message += "İddaa kodu bulunan maç bulunamadı."
 
-        await update.message.reply_text(message[:4000])
+async def saat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+    if result is None:
+        return
 
-    except Exception as error:
-        await update.message.reply_text(
-            f"❌ HATA\n\n{str(error)[:2000]}"
-        )
+    await mesaj_gonder(update, "İDDAA - 00:00 SAAT SIRALAMASI", result[2])
+
+
+async def saat07(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+    if result is None:
+        return
+
+    await mesaj_gonder(update, "İDDAA - 07:00 VE SONRASI", result[3])
+
+
+async def listeler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+    if result is None:
+        return
+
+    await update.message.reply_text(
+        "📊 ÜÇ LİSTE HAZIR\n\n"
+        f"1. Lig sıralaması: {len(result[1])} maç\n"
+        f"2. 00:00 sıralaması: {len(result[2])} maç\n"
+        f"3. 07:00 sonrası: {len(result[3])} maç"
+    )
+
+    await mesaj_gonder(update, "1 - LİG SIRALAMASI", result[1])
+    await mesaj_gonder(update, "2 - 00:00 SIRALAMASI", result[2])
+    await mesaj_gonder(update, "3 - 07:00 SONRASI", result[3])
 
 
 def main():
@@ -133,6 +233,10 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("test", test))
+    app.add_handler(CommandHandler("lig", lig))
+    app.add_handler(CommandHandler("saat", saat))
+    app.add_handler(CommandHandler("saat07", saat07))
+    app.add_handler(CommandHandler("listeler", listeler))
 
     app.run_polling()
 

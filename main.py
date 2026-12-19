@@ -1,6 +1,5 @@
 
 import os
-import json
 import logging
 import requests
 
@@ -19,11 +18,11 @@ MACKOLIK_URL = (
     "competition/livescores/json"
 )
 
+ISTANBUL = ZoneInfo("Europe/Istanbul")
 
-def mackolik_test():
-    today = datetime.now(
-        ZoneInfo("Europe/Istanbul")
-    ).strftime("%Y-%m-%d")
+
+def mackolik_iddaa_test():
+    today = datetime.now(ISTANBUL).strftime("%Y-%m-%d")
 
     params = {
         "sports[]": "Soccer",
@@ -42,82 +41,93 @@ def mackolik_test():
         headers=headers,
         timeout=25
     )
-
     response.raise_for_status()
+
     data = response.json()
-
-    if not isinstance(data, dict):
-        return response.status_code, ["Bilinmeyen veri"], str(data)[:3000]
-
     main_data = data.get("data", {})
 
-    summary = {
-        "status": data.get("status"),
-        "data_alanlari": list(main_data.keys())
-    }
+    competitions = main_data.get("competitions", {})
+    matches_data = main_data.get("matches", {})
 
-    for key, value in main_data.items():
-        if isinstance(value, dict):
-            summary[key] = {
-                "kayit_sayisi": len(value),
-                "ilk_kayit": next(iter(value.items()), None)
-            }
+    iddaa_matches = []
 
-        elif isinstance(value, list):
-            summary[key] = {
-                "kayit_sayisi": len(value),
-                "ilk_kayit": value[0] if value else None
-            }
+    for match in matches_data.values():
+        if match.get("iddaaCode") is not None:
+            competition = competitions.get(
+                match.get("competitionId"), {}
+            )
 
-        else:
-            summary[key] = str(value)[:300]
+            timestamp = match.get("mstUtc")
+            if timestamp:
+                match_time = datetime.fromtimestamp(
+                    timestamp / 1000,
+                    ISTANBUL
+                ).strftime("%d.%m %H:%M")
+            else:
+                match_time = "Saat yok"
 
-    result = json.dumps(
-        summary,
-        ensure_ascii=False,
-        indent=2,
-        default=str
+            iddaa_matches.append({
+                "name": match.get("matchName", "Bilinmeyen maç"),
+                "league": competition.get("name", "Lig bilinmiyor"),
+                "time": match_time,
+                "iddaa": match.get("iddaaCode"),
+                "order": match.get("sortOrder"),
+                "state": match.get("state")
+            })
+
+    iddaa_matches.sort(
+        key=lambda x: (
+            x["order"] is None,
+            x["order"] if x["order"] is not None else 0
+        )
     )
 
-    return response.status_code, list(summary.keys()), result[:3500]
+    return len(matches_data), iddaa_matches
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
-        "/test - Maçkolik veri bağlantısını kontrol et"
+        "/test - İddaa maçlarını listele"
     )
 
 
 async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🔍 MAÇKOLİK VERİLERİ İNCELENİYOR..."
+        "🔍 İddaa maçları ayıklanıyor..."
     )
 
     try:
-        status, keys, result = mackolik_test()
+        total, matches = mackolik_iddaa_test()
 
         message = (
-            "📡 MACKOLİK VERİ TESTİ\n\n"
-            f"HTTP: {status}\n"
-            f"Veri alanları: {keys}\n\n"
-            f"Veri özeti:\n{result}"
+            "⚽ MACKOLİK İDDAA RADAR\n\n"
+            f"Toplam maç kaydı: {total}\n"
+            f"İddaa kodlu maç: {len(matches)}\n\n"
         )
+
+        for index, match in enumerate(matches[:25], start=1):
+            message += (
+                f"{index}. {match['time']} | {match['name']}\n"
+                f"Lig: {match['league']}\n"
+                f"İddaa kodu: {match['iddaa']}\n"
+                f"Sıra: {match['order']}\n\n"
+            )
+
+        if not matches:
+            message += "İddaa kodu bulunan maç bulunamadı."
 
         await update.message.reply_text(message[:4000])
 
     except Exception as error:
         await update.message.reply_text(
-            "❌ BAĞLANTI HATASI\n\n"
-            f"{str(error)[:2500]}"
+            f"❌ HATA\n\n{str(error)[:2000]}"
         )
 
 
 def main():
     if not TOKEN:
-        raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN değişkeni eksik."
-        )
+        raise RuntimeError("TELEGRAM_BOT_TOKEN değişkeni eksik.")
 
     app = Application.builder().token(TOKEN).build()
 

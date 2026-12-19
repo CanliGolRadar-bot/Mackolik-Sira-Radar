@@ -40,23 +40,20 @@ def mac_sonucu(match):
     if None in (ht_home, ht_away, ft_home, ft_away):
         return None
 
-    state = str(match.get("state", "")).lower()
+    state = str(match.get("state", "")).lower().replace(" ", "")
 
-    # Canlı veya henüz başlamamış maçları ele
     devam_eden = (
         "live", "playing", "inprogress", "in_progress",
-        "prematch", "scheduled", "notstarted", "not_started",
-        "upcoming"
+        "prematch", "scheduled", "notstarted",
+        "not_started", "upcoming"
     )
 
-    if any(x in state.replace(" ", "") for x in devam_eden):
+    if any(x in state for x in devam_eden):
         return None
 
-    # 2/1: Devre arası deplasman önde, maç sonu ev sahibi kazanır
     if ht_away > ht_home and ft_home > ft_away:
         return "2/1"
 
-    # 1/2: Devre arası ev sahibi önde, maç sonu deplasman kazanır
     if ht_home > ht_away and ft_away > ft_home:
         return "1/2"
 
@@ -64,7 +61,8 @@ def mac_sonucu(match):
 
 
 def mackolik_listeleri():
-    today = datetime.now(ISTANBUL).strftime("%Y-%m-%d")
+    now = datetime.now(ISTANBUL)
+    today = now.strftime("%Y-%m-%d")
 
     params = {
         "sports[]": "Soccer",
@@ -127,7 +125,7 @@ def mackolik_listeleri():
             "result": mac_sonucu(match)
         })
 
-    # 1. Lig sırası
+    # 1. Lig sıralaması
     lig_listesi = sorted(
         iddaa_matches,
         key=lambda x: (
@@ -136,7 +134,7 @@ def mackolik_listeleri():
         )
     )
 
-    # 2. 00:00'dan itibaren saat sırası
+    # 2. 00:00 saat sıralaması
     saat_listesi = sorted(
         [m for m in iddaa_matches if m["datetime"] is not None],
         key=lambda x: x["datetime"]
@@ -148,7 +146,7 @@ def mackolik_listeleri():
         if m["datetime"].hour >= 7
     ]
 
-    # Her listedeki sıra numaralarını eşleştir
+    # Üç listedeki sıra numaralarını eşleştir
     lig_sira = {
         m["id"]: i for i, m in enumerate(lig_listesi, 1)
     }
@@ -161,6 +159,7 @@ def mackolik_listeleri():
         m["id"]: i for i, m in enumerate(saat_07_listesi, 1)
     }
 
+    # Geçmiş 2/1 ve 1/2 maçları
     adaylar = []
 
     for match in lig_listesi:
@@ -174,14 +173,78 @@ def mackolik_listeleri():
             "saat07_sira": saat07_sira.get(match["id"], "-")
         })
 
-    return len(matches_data), len(lig_listesi), adaylar
+    return (
+        len(matches_data),
+        len(lig_listesi),
+        lig_listesi,
+        saat_listesi,
+        saat_07_listesi,
+        adaylar,
+        now
+    )
+
+
+def araliklari_bul(liste, liste_adi, now):
+    # Bu listedeki bitmiş 2/1 ve 1/2 maçlarının sıraları
+    referanslar = []
+
+    for index, match in enumerate(liste, 1):
+        if match["result"] in ("2/1", "1/2"):
+            referanslar.append(index)
+
+    bulunanlar = {}
+
+    # Referans maçların arasındaki boşlukları bul
+    for i in range(len(referanslar) - 1):
+        onceki = referanslar[i]
+        sonraki = referanslar[i + 1]
+
+        for sira in range(onceki + 1, sonraki):
+            match = liste[sira - 1]
+
+            # Sadece başlamamış maçlar
+            if match["datetime"] is None:
+                continue
+
+            if match["datetime"] <= now:
+                continue
+
+            match_id = match["id"]
+
+            if match_id not in bulunanlar:
+                bulunanlar[match_id] = {
+                    **match,
+                    "araliklar": []
+                }
+
+            bulunanlar[match_id]["araliklar"].append(
+                f"{liste_adi}: {onceki} - {sonraki} "
+                f"(Aradaki sıra: {sira})"
+            )
+
+    return bulunanlar
+
+
+async def mesaj_gonder(update, lines):
+    current = ""
+
+    for line in lines:
+        if len(current) + len(line) + 2 > 3800:
+            await update.message.reply_text(current)
+            current = line
+        else:
+            current = current + "\n\n" + line if current else line
+
+    if current:
+        await update.message.reply_text(current)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
-        "/test - Veri bağlantısını kontrol et\n"
-        "/adaylar - 2/1 ve 1/2 biten maçları göster"
+        "/test - Veri bağlantısı\n"
+        "/adaylar - Bitmiş 2/1 ve 1/2 maçları\n"
+        "/aralik - Aradaki boşlukları dolduran başlamamış maçlar"
     )
 
 
@@ -201,13 +264,13 @@ async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if result is None:
         return
 
-    total, iddaa_total, adaylar = result
+    total, iddaa_total, lig, saat, saat07, adaylar, now = result
 
     await update.message.reply_text(
         "✅ MACKOLİK BAĞLANTISI BAŞARILI\n\n"
         f"Toplam maç kaydı: {total}\n"
         f"İddaa kodlu maç: {iddaa_total}\n"
-        f"2/1 ve 1/2 aday sayısı: {len(adaylar)}"
+        f"2/1 ve 1/2 maç sayısı: {len(adaylar)}"
     )
 
 
@@ -217,11 +280,11 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if result is None:
         return
 
-    total, iddaa_total, maclar = result
+    total, iddaa_total, lig, saat, saat07, maclar, now = result
 
     if not maclar:
         await update.message.reply_text(
-            "🔍 BUGÜN 2/1 VEYA 1/2 BİTEN MAÇ BULUNAMADI."
+            "Bugün 2/1 veya 1/2 biten maç bulunamadı."
         )
         return
 
@@ -241,17 +304,84 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🏆 Lig sırası: {match['lig_sira']}"
         )
 
-    current = ""
+    await mesaj_gonder(update, lines)
 
-    for line in lines:
-        if len(current) + len(line) + 2 > 3800:
-            await update.message.reply_text(current)
-            current = line
-        else:
-            current = current + "\n\n" + line if current else line
 
-    if current:
-        await update.message.reply_text(current)
+async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+
+    if result is None:
+        return
+
+    total, iddaa_total, lig, saat, saat07, adaylar, now = result
+
+    # Her sıralamada boşlukları ayrı ayrı ara
+    bulunanlar = {}
+
+    listeler = [
+        ("Saat", saat),
+        ("Saat 07", saat07),
+        ("Lig", lig)
+    ]
+
+    for liste_adi, liste in listeler:
+        sonuc = araliklari_bul(liste, liste_adi, now)
+
+        for match_id, match in sonuc.items():
+            if match_id not in bulunanlar:
+                bulunanlar[match_id] = match
+            else:
+                bulunanlar[match_id]["araliklar"].extend(
+                    match["araliklar"]
+                )
+
+    if not bulunanlar:
+        await update.message.reply_text(
+            "🔍 ARADAKİ BOŞLUKLARDA BAŞLAMAMIŞ MAÇ BULUNAMADI."
+        )
+        return
+
+    # Maçın üç listedeki gerçek sıra numaraları
+    for match in bulunanlar.values():
+        match["saat_sira"] = next(
+            (i for i, m in enumerate(saat, 1)
+             if m["id"] == match["id"]), "-"
+        )
+
+        match["saat07_sira"] = next(
+            (i for i, m in enumerate(saat07, 1)
+             if m["id"] == match["id"]), "-"
+        )
+
+        match["lig_sira"] = next(
+            (i for i, m in enumerate(lig, 1)
+             if m["id"] == match["id"]), "-"
+        )
+
+    sirali_maclar = sorted(
+        bulunanlar.values(),
+        key=lambda x: x["datetime"]
+    )
+
+    lines = [
+        "🔎 ARALIK RADAR",
+        f"Aralığı dolduran başlamamış maç: {len(sirali_maclar)}",
+        ""
+    ]
+
+    for match in sirali_maclar:
+        aralik_metni = "\n".join(match["araliklar"])
+
+        lines.append(
+            f"🏟 {match['name']}\n"
+            f"📅 {match['date']}  🕒 {match['time']}\n"
+            f"⏱ Saat sırası: {match['saat_sira']}\n"
+            f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
+            f"🏆 Lig sırası: {match['lig_sira']}\n"
+            f"📌 Bulunduğu boşluk:\n{aralik_metni}"
+        )
+
+    await mesaj_gonder(update, lines)
 
 
 def main():
@@ -263,6 +393,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("test", test))
     app.add_handler(CommandHandler("adaylar", adaylar))
+    app.add_handler(CommandHandler("aralik", aralik))
 
     app.run_polling()
 

@@ -477,9 +477,9 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bugun = now.date()
 
     try:
-        iki_gun_toplam, iki_gun_maclar = maclari_getir(iki_gun_once)
-        dun_toplam, dun_maclar = maclari_getir(dun)
-        bugun_toplam, bugun_maclar = maclari_getir(bugun)
+        _, iki_gun_maclar = maclari_getir(iki_gun_once)
+        _, dun_maclar = maclari_getir(dun)
+        _, bugun_maclar = maclari_getir(bugun)
 
     except Exception as error:
         await update.message.reply_text(
@@ -507,6 +507,8 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     bulunanlar = {}
 
+    diagnostics = {}
+
     for liste_adi, (iki_gun_liste, dun_liste, bugun_liste) in gunluk_listeler.items():
 
         iki_gun_ref = {}
@@ -520,23 +522,31 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if match["result"] in ("2/1", "1/2"):
                 dun_ref[sira] = match
 
+        aday_sayisi = 0
+        tek_taraf_eslesme = 0
+        tam_eslesme = 0
+
         for sira, match in enumerate(bugun_liste, 1):
 
-            # Bugünün yalnızca başlamamış maçları adaydır.
             if match["datetime"] is None or match["datetime"] <= now:
                 continue
 
-            # İki gün önce ve dün, bugünkü maçın iki yanındaki
-            # sıra numaralarında 2/1 veya 1/2 aranır.
+            aday_sayisi += 1
+
             iki_gun_alt = iki_gun_ref.get(sira - 1)
             iki_gun_ust = iki_gun_ref.get(sira + 1)
 
             dun_alt = dun_ref.get(sira - 1)
             dun_ust = dun_ref.get(sira + 1)
 
+            iki_gun_var = bool(iki_gun_alt or iki_gun_ust)
+            dun_var = bool(dun_alt or dun_ust)
+
+            if iki_gun_var or dun_var:
+                tek_taraf_eslesme += 1
+
             eslesme = None
 
-            # Örnek: 2 gün önce 57, dün 59, bugün 58
             if iki_gun_alt and dun_ust:
                 eslesme = (
                     sira - 1,
@@ -545,7 +555,6 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     dun_ust
                 )
 
-            # Ters örnek: 2 gün önce 59, dün 57, bugün 58
             elif iki_gun_ust and dun_alt:
                 eslesme = (
                     sira + 1,
@@ -556,6 +565,8 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             if not eslesme:
                 continue
+
+            tam_eslesme += 1
 
             iki_gun_sira, iki_gun_mac, dun_sira, dun_mac = eslesme
 
@@ -574,14 +585,53 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"→ Bugün {sira}"
             )
 
+        diagnostics[liste_adi] = {
+            "iki_gun_sira": len(iki_gun_ref),
+            "dun_sira": len(dun_ref),
+            "bugun_aday": aday_sayisi,
+            "tek_taraf": tek_taraf_eslesme,
+            "tam": tam_eslesme,
+            "iki_gun_konumlar": iki_gun_ref,
+            "dun_konumlar": dun_ref
+        }
+
     if not bulunanlar:
-        await update.message.reply_text(
-            "🔍 3 GÜNLÜK TARAMADA BUGÜNÜN TAM BOŞLUĞUNU "
-            "DOLDURAN BAŞLAMAMIŞ MAÇ BULUNAMADI.\n\n"
-            f"2 gün önce iddaa maçları: {len(iki_gun_maclar)}\n"
-            f"Dün iddaa maçları: {len(dun_maclar)}\n"
-            f"Bugün iddaa maçları: {len(bugun_maclar)}"
-        )
+        lines = [
+            "🔍 3 GÜNLÜK TARAMA TEŞHİSİ",
+            "Bugün tam boşluğu dolduran maç bulunamadı.",
+            "",
+            f"2 gün önce ({iki_gun_once.strftime('%d.%m')}): {len(iki_gun_maclar)} iddaa maçı",
+            f"Dün ({dun.strftime('%d.%m')}): {len(dun_maclar)} iddaa maçı",
+            f"Bugün ({bugun.strftime('%d.%m')}): {len(bugun_maclar)} iddaa maçı",
+            ""
+        ]
+
+        for liste_adi, bilgi in diagnostics.items():
+            iki_gun_konum = bilgi["iki_gun_konumlar"]
+            dun_konum = bilgi["dun_konumlar"]
+
+            iki_gun_detay = [
+                f"{sira}:{mac['result']}"
+                for sira, mac in iki_gun_konum.items()
+            ]
+
+            dun_detay = [
+                f"{sira}:{mac['result']}"
+                for sira, mac in dun_konum.items()
+            ]
+
+            lines.append(
+                f"📊 {liste_adi}\n"
+                f"2 gün önce 2/1-1/2: {bilgi['iki_gun_sira']}\n"
+                f"Sıralar: {', '.join(iki_gun_detay[:30]) or 'Yok'}\n"
+                f"Dün 2/1-1/2: {bilgi['dun_sira']}\n"
+                f"Sıralar: {', '.join(dun_detay[:30]) or 'Yok'}\n"
+                f"Bugün başlamamış aday: {bilgi['bugun_aday']}\n"
+                f"En az bir tarafı eşleşen aday: {bilgi['tek_taraf']}\n"
+                f"Tam eşleşme: {bilgi['tam']}"
+            )
+
+        await mesaj_gonder(update, lines)
         return
 
     bugun_lig_sira = {

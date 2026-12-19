@@ -3,13 +3,16 @@ import os
 import logging
 import requests
 
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    level=logging.INFO
+)
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
@@ -19,6 +22,7 @@ MACKOLIK_URL = (
 )
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Referer": "https://www.mackolik.com/",
@@ -39,21 +43,63 @@ def tarih_saat_cevir(value):
 
     try:
         if isinstance(value, (int, float)):
-            dt = datetime.fromtimestamp(value / 1000, tz=ZoneInfo("UTC"))
+            dt = datetime.fromtimestamp(
+                value / 1000,
+                tz=ZoneInfo("UTC")
+            )
         else:
-            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(
+                str(value).replace("Z", "+00:00")
+            )
 
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=ZoneInfo("UTC"))
 
         return dt.astimezone(ISTANBUL)
+
     except (ValueError, TypeError, OverflowError):
         return None
 
 
+def kayitlari_listeye_cevir(veri):
+    """
+    Maçkolik bazen liste, bazen sözlük döndürebiliyor.
+    Sözlükteki anahtarları kayıt olarak kullanmak yerine
+    sözlük değerlerini güvenli şekilde listeye çevirir.
+    """
+    if isinstance(veri, list):
+        return [
+            item for item in veri
+            if isinstance(item, dict)
+        ]
+
+    if isinstance(veri, dict):
+        sonuc = []
+
+        for key, value in veri.items():
+            if isinstance(value, dict):
+                kayit = dict(value)
+                kayit.setdefault("id", key)
+                sonuc.append(kayit)
+
+        return sonuc
+
+    return []
+
+
 def mac_sonucu(match):
-    score = match.get("score") or {}
-    ht = score.get("ht") or {}
+    if not isinstance(match, dict):
+        return None
+
+    score = match.get("score")
+
+    if not isinstance(score, dict):
+        return None
+
+    ht = score.get("ht")
+
+    if not isinstance(ht, dict):
+        return None
 
     ht_home = sayi_degeri(ht.get("home"))
     ht_away = sayi_degeri(ht.get("away"))
@@ -73,11 +119,13 @@ def mac_sonucu(match):
     if any(durum in state for durum in devam_durumlari):
         return None
 
-    # 2/1: Deplasman devreyi önde bitirir, ev sahibi maçı kazanır.
+    # 2/1: Deplasman devreyi önde bitirir,
+    # ev sahibi maçı kazanır.
     if ht_away > ht_home and ft_home > ft_away:
         return "2/1"
 
-    # 1/2: Ev sahibi devreyi önde bitirir, deplasman maçı kazanır.
+    # 1/2: Ev sahibi devreyi önde bitirir,
+    # deplasman maçı kazanır.
     if ht_home > ht_away and ft_away > ft_home:
         return "1/2"
 
@@ -100,15 +148,28 @@ def maclari_getir(tarih):
     response.raise_for_status()
     payload = response.json()
 
+    if not isinstance(payload, dict):
+        raise ValueError("Maçkolik beklenmeyen veri döndürdü.")
+
     data = payload.get("data", payload)
 
-    matches = data.get("matches") or []
-    competitions = data.get("competitions") or []
+    if not isinstance(data, dict):
+        raise ValueError("Maçkolik veri alanı okunamadı.")
+
+    matches_raw = data.get("matches") or []
+    competitions_raw = data.get("competitions") or []
+
+    matches = kayitlari_listeye_cevir(matches_raw)
+    competitions = kayitlari_listeye_cevir(competitions_raw)
 
     lig_isimleri = {}
 
     for competition in competitions:
-        comp_id = str(competition.get("id", ""))
+        comp_id = str(competition.get("id") or "")
+
+        if not comp_id:
+            continue
+
         lig_isimleri[comp_id] = (
             competition.get("name")
             or competition.get("competitionName")
@@ -123,7 +184,11 @@ def maclari_getir(tarih):
         if iddaa_code is None:
             continue
 
-        match_id = str(match.get("id") or match.get("matchId") or "")
+        match_id = str(
+            match.get("id")
+            or match.get("matchId")
+            or ""
+        )
 
         if not match_id:
             continue
@@ -140,7 +205,10 @@ def maclari_getir(tarih):
         if dt is None:
             continue
 
-        competition_id = str(match.get("competitionId") or "")
+        competition_id = str(
+            match.get("competitionId") or ""
+        )
+
         league_name = (
             lig_isimleri.get(competition_id)
             or match.get("competitionName")
@@ -161,6 +229,8 @@ def maclari_getir(tarih):
             "state": match.get("state")
         })
 
+    # İlk değer API'den gelen toplam kayıt,
+    # ikinci değer iddaa kodlu maç sayısıdır.
     return len(matches), maclar
 
 
@@ -204,7 +274,8 @@ def gunluk_sira_haritasi(liste):
 
 def mackolik_listeleri():
     now = datetime.now(ISTANBUL)
-    _, maclar = maclari_getir(now.date())
+
+    toplam, maclar = maclari_getir(now.date())
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
 
@@ -229,7 +300,7 @@ def mackolik_listeleri():
         })
 
     return (
-        len(maclar),
+        toplam,
         len(maclar),
         lig,
         saat,
@@ -266,8 +337,9 @@ def araliklari_bul(liste, liste_adi, now):
 
         bulunanlar[match_id]["araliklar"].append(
             f"{liste_adi}: "
-            f"{i} numaralı maç, {i + 1} numaralı sırada; "
-            f"önceki {onceki['result']}, sonraki {sonraki['result']}"
+            f"{i} numaralı maç; "
+            f"önceki {onceki['result']}, "
+            f"sonraki {sonraki['result']}"
         )
 
     return bulunanlar
@@ -306,10 +378,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def verileri_al(update):
     try:
         return mackolik_listeleri()
+
     except Exception as error:
+        logging.exception("Maçkolik veri hatası")
+
         await update.message.reply_text(
             f"❌ MAÇKOLİK HATASI\n\n{str(error)[:1500]}"
         )
+
         return None
 
 
@@ -443,6 +519,7 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
     lig_sira = {
         m["id"]: i for i, m in enumerate(lig, 1)
     }
+
     saat_sira = gunluk_sira_haritasi(saat)
     saat07_sira = gunluk_sira_haritasi(saat07)
 
@@ -517,6 +594,7 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
     lig_sira = {
         m["id"]: i for i, m in enumerate(lig, 1)
     }
+
     saat07_sira = {
         m["id"]: i for i, m in enumerate(saat07, 1)
     }
@@ -563,6 +641,7 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "lig_mac_saat07_sira": b_saat07,
                     "lig_sira": b_lig
                 })
+
                 kullanilan.add((saat07_id, lig_id))
 
     if not bulunan_ciftler:
@@ -615,6 +694,7 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _, bugun_maclar = maclari_getir(bugun)
 
     except Exception as error:
+        logging.exception("3 günlük veri hatası")
         await update.message.reply_text(
             f"❌ 3 GÜNLÜK VERİ HATASI\n\n{str(error)[:1500]}"
         )
@@ -623,9 +703,11 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     iki_gun_lig, iki_gun_saat, iki_gun_saat07 = (
         siralamalari_olustur(iki_gun_maclar)
     )
+
     dun_lig, dun_saat, dun_saat07 = (
         siralamalari_olustur(dun_maclar)
     )
+
     bugun_lig, bugun_saat, bugun_saat07 = (
         siralamalari_olustur(bugun_maclar)
     )
@@ -679,6 +761,7 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     sira - 1, iki_gun_alt,
                     sira + 1, dun_ust
                 )
+
             elif iki_gun_ust and dun_alt:
                 eslesme = (
                     sira + 1, iki_gun_ust,
@@ -731,6 +814,7 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"{sira}:{mac['result']}"
                 for sira, mac in bilgi["iki_gun_konumlar"].items()
             ]
+
             dun_detay = [
                 f"{sira}:{mac['result']}"
                 for sira, mac in bilgi["dun_konumlar"].items()
@@ -753,9 +837,11 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bugun_lig_sira = {
         m["id"]: i for i, m in enumerate(bugun_lig, 1)
     }
+
     bugun_saat_sira = {
         m["id"]: i for i, m in enumerate(bugun_saat, 1)
     }
+
     bugun_saat07_sira = {
         m["id"]: i for i, m in enumerate(bugun_saat07, 1)
     }
@@ -780,22 +866,14 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append(
             f"🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
-            f"⏱ Bugün saat sırası: {bugun_saat_sira.get(match_id, '-')}\n"
-            f"🕖 Bugün saat 07 sırası: {bugun_saat07_sira.get(match_id, '-')}\n"
-            f"🏆 Bugün lig sırası: {bugun_lig_sira.get(match_id, '-')}\n"
-            f"✅ Eşleşmeler:\n"
+            f"⏱ Saat sırası: {bugun_saat_sira.get(match_id, '-')}\n"
+            f"🕖 Saat 07 sırası: {bugun_saat07_sira.get(match_id, '-')}\n"
+            f"🏆 Lig sırası: {bugun_lig_sira.get(match_id, '-')}\n"
+            f"🔗 Eşleşmeler:\n"
             f"{chr(10).join(match['eslesmeler'])}"
         )
 
     await mesaj_gonder(update, lines)
-
-
-def z_sira_liste(liste):
-    return [
-        str(sira)
-        for sira, match in enumerate(liste, 1)
-        if match["result"] in ("2/1", "1/2")
-    ]
 
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -812,22 +890,39 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         for tarih in tarihler:
             _, maclar = maclari_getir(tarih)
+
             lig, saat, saat07 = siralamalari_olustur(maclar)
 
-            lig_siralar = z_sira_liste(lig)
-            saat_siralar = z_sira_liste(saat)
-            saat07_siralar = z_sira_liste(saat07)
+            lig_siralar = [
+                str(sira)
+                for sira, match in enumerate(lig, 1)
+                if match["result"] in ("2/1", "1/2")
+            ]
 
-            lines.append(
-                f"📅 {tarih.strftime('%d.%m')}\n"
-                f"Lig: {'-'.join(lig_siralar) or '-'}\n"
-                f"Saat: {'-'.join(saat_siralar) or '-'}\n"
-                f"Saat 07: {'-'.join(saat07_siralar) or '-'}"
-            )
+            saat_siralar = [
+                str(sira)
+                for sira, match in enumerate(saat, 1)
+                if match["result"] in ("2/1", "1/2")
+            ]
+
+            saat07_siralar = [
+                str(sira)
+                for sira, match in enumerate(saat07, 1)
+                if match["result"] in ("2/1", "1/2")
+            ]
+
+            lines.extend([
+                f"📅 {tarih.strftime('%d.%m')}",
+                f"Lig: {'-'.join(lig_siralar) or 'Yok'}",
+                f"Saat: {'-'.join(saat_siralar) or 'Yok'}",
+                f"Saat 07: {'-'.join(saat07_siralar) or 'Yok'}",
+                ""
+            ])
 
     except Exception as error:
+        logging.exception("Z raporu veri hatası")
         await update.message.reply_text(
-            f"❌ Z RAPORU VERİ HATASI\n\n{str(error)[:1500]}"
+            f"❌ Z RAPORU HATASI\n\n{str(error)[:1500]}"
         )
         return
 
@@ -836,20 +931,24 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     if not TOKEN:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN değişkeni eksik.")
+        raise RuntimeError(
+            "TELEGRAM_BOT_TOKEN ortam değişkeni bulunamadı."
+        )
 
-    app = Application.builder().token(TOKEN).build()
+    application = Application.builder().token(TOKEN).build()
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("test", test))
-    app.add_handler(CommandHandler("adaylar", adaylar))
-    app.add_handler(CommandHandler("aralik", aralik))
-    app.add_handler(CommandHandler("eslesme", eslesme))
-    app.add_handler(CommandHandler("3luk", uc_luk))
-    app.add_handler(CommandHandler("2li", ikili))
-    app.add_handler(CommandHandler("zraporu", zraporu))
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("test", test))
+    application.add_handler(CommandHandler("adaylar", adaylar))
+    application.add_handler(CommandHandler("aralik", aralik))
+    application.add_handler(CommandHandler("eslesme", eslesme))
+    application.add_handler(CommandHandler("2li", ikili))
+    application.add_handler(CommandHandler("3luk", uc_luk))
+    application.add_handler(CommandHandler("zraporu", zraporu))
 
-    app.run_polling()
+    logging.info("MACKOLİK SIRA RADAR başlatılıyor.")
+
+    application.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":

@@ -468,18 +468,18 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
-# YENİ KOMUT: DÜN + BUGÜN + YARIN
+# 3LUK: 2 GUN ONCE + DUN + BUGUN
 async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
 
+    iki_gun_once = now.date() - timedelta(days=2)
     dun = now.date() - timedelta(days=1)
     bugun = now.date()
-    yarin = now.date() + timedelta(days=1)
 
     try:
-        _, dun_maclar = maclari_getir(dun)
-        _, bugun_maclar = maclari_getir(bugun)
-        _, yarin_maclar = maclari_getir(yarin)
+        iki_gun_toplam, iki_gun_maclar = maclari_getir(iki_gun_once)
+        dun_toplam, dun_maclar = maclari_getir(dun)
+        bugun_toplam, bugun_maclar = maclari_getir(bugun)
 
     except Exception as error:
         await update.message.reply_text(
@@ -487,58 +487,77 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    dun_lig, dun_saat, dun_saat07 = siralamalari_olustur(dun_maclar)
-    bugun_lig, bugun_saat, bugun_saat07 = siralamalari_olustur(bugun_maclar)
-    yarin_lig, yarin_saat, yarin_saat07 = siralamalari_olustur(yarin_maclar)
+    iki_gun_lig, iki_gun_saat, iki_gun_saat07 = (
+        siralamalari_olustur(iki_gun_maclar)
+    )
+
+    dun_lig, dun_saat, dun_saat07 = (
+        siralamalari_olustur(dun_maclar)
+    )
+
+    bugun_lig, bugun_saat, bugun_saat07 = (
+        siralamalari_olustur(bugun_maclar)
+    )
 
     gunluk_listeler = {
-        "Saat": (dun_saat, bugun_saat, yarin_saat),
-        "Saat 07": (dun_saat07, bugun_saat07, yarin_saat07),
-        "Lig": (dun_lig, bugun_lig, yarin_lig)
+        "Saat": (iki_gun_saat, dun_saat, bugun_saat),
+        "Saat 07": (iki_gun_saat07, dun_saat07, bugun_saat07),
+        "Lig": (iki_gun_lig, dun_lig, bugun_lig)
     }
 
     bulunanlar = {}
 
-    for liste_adi, (dun_liste, bugun_liste, yarin_liste) in gunluk_listeler.items():
+    for liste_adi, (iki_gun_liste, dun_liste, bugun_liste) in gunluk_listeler.items():
 
+        iki_gun_ref = {}
         dun_ref = {}
-        bugun_ref = {}
 
-        for i, match in enumerate(dun_liste, 1):
+        for sira, match in enumerate(iki_gun_liste, 1):
             if match["result"] in ("2/1", "1/2"):
-                dun_ref[i] = match
+                iki_gun_ref[sira] = match
 
-        for i, match in enumerate(bugun_liste, 1):
+        for sira, match in enumerate(dun_liste, 1):
             if match["result"] in ("2/1", "1/2"):
-                bugun_ref[i] = match
+                dun_ref[sira] = match
 
-        for sira, match in enumerate(yarin_liste, 1):
+        for sira, match in enumerate(bugun_liste, 1):
+
+            # Bugünün yalnızca başlamamış maçları adaydır.
             if match["datetime"] is None or match["datetime"] <= now:
                 continue
 
-            # Aday maçın bir alt ve bir üst sırasında
-            # önceki iki günün 2/1 veya 1/2 maçları aranır.
+            # İki gün önce ve dün, bugünkü maçın iki yanındaki
+            # sıra numaralarında 2/1 veya 1/2 aranır.
+            iki_gun_alt = iki_gun_ref.get(sira - 1)
+            iki_gun_ust = iki_gun_ref.get(sira + 1)
+
             dun_alt = dun_ref.get(sira - 1)
             dun_ust = dun_ref.get(sira + 1)
 
-            bugun_alt = bugun_ref.get(sira - 1)
-            bugun_ust = bugun_ref.get(sira + 1)
-
             eslesme = None
 
-            if dun_alt and bugun_ust:
+            # Örnek: 2 gün önce 57, dün 59, bugün 58
+            if iki_gun_alt and dun_ust:
                 eslesme = (
-                    dun_alt,
-                    bugun_ust
+                    sira - 1,
+                    iki_gun_alt,
+                    sira + 1,
+                    dun_ust
                 )
-            elif dun_ust and bugun_alt:
+
+            # Ters örnek: 2 gün önce 59, dün 57, bugün 58
+            elif iki_gun_ust and dun_alt:
                 eslesme = (
-                    dun_ust,
-                    bugun_alt
+                    sira + 1,
+                    iki_gun_ust,
+                    sira - 1,
+                    dun_alt
                 )
 
             if not eslesme:
                 continue
+
+            iki_gun_sira, iki_gun_mac, dun_sira, dun_mac = eslesme
 
             match_id = match["id"]
 
@@ -549,29 +568,32 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 }
 
             bulunanlar[match_id]["eslesmeler"].append(
-                f"{liste_adi}: Dün {eslesme[0]['result']} "
-                f"({sira - 1}) + Bugün {eslesme[1]['result']} "
-                f"({sira + 1}) → Yarın {sira}"
+                f"{liste_adi}: "
+                f"2 gün önce {iki_gun_sira} ({iki_gun_mac['result']}) + "
+                f"Dün {dun_sira} ({dun_mac['result']}) "
+                f"→ Bugün {sira}"
             )
 
     if not bulunanlar:
         await update.message.reply_text(
-            "🔍 3 GÜNLÜK TARAMADA TAM BOŞLUĞU DOLDURAN "
-            "BAŞLAMAMIŞ MAÇ BULUNAMADI."
+            "🔍 3 GÜNLÜK TARAMADA BUGÜNÜN TAM BOŞLUĞUNU "
+            "DOLDURAN BAŞLAMAMIŞ MAÇ BULUNAMADI.\n\n"
+            f"2 gün önce iddaa maçları: {len(iki_gun_maclar)}\n"
+            f"Dün iddaa maçları: {len(dun_maclar)}\n"
+            f"Bugün iddaa maçları: {len(bugun_maclar)}"
         )
         return
 
-    # Yarın listesindeki üç sıra numarasını hazırla.
-    yarin_lig_sira = {
-        m["id"]: i for i, m in enumerate(yarin_lig, 1)
+    bugun_lig_sira = {
+        m["id"]: i for i, m in enumerate(bugun_lig, 1)
     }
 
-    yarin_saat_sira = {
-        m["id"]: i for i, m in enumerate(yarin_saat, 1)
+    bugun_saat_sira = {
+        m["id"]: i for i, m in enumerate(bugun_saat, 1)
     }
 
-    yarin_saat07_sira = {
-        m["id"]: i for i, m in enumerate(yarin_saat07, 1)
+    bugun_saat07_sira = {
+        m["id"]: i for i, m in enumerate(bugun_saat07, 1)
     }
 
     sirali = sorted(
@@ -581,10 +603,10 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     lines = [
         "🔎 3LÜK RADAR",
-        f"Üç günlük eşleşmeyle bulunan maç: {len(sirali)}",
-        f"Tarama: {dun.strftime('%d.%m')} - "
-        f"{bugun.strftime('%d.%m')} - "
-        f"{yarin.strftime('%d.%m')}",
+        f"Bugün bulunan maç: {len(sirali)}",
+        f"Tarama: {iki_gun_once.strftime('%d.%m')} - "
+        f"{dun.strftime('%d.%m')} - "
+        f"{bugun.strftime('%d.%m')}",
         ""
     ]
 
@@ -594,12 +616,12 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append(
             f"🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
-            f"⏱ Yarın saat sırası: "
-            f"{yarin_saat_sira.get(match_id, '-')}\n"
-            f"🕖 Yarın saat 07 sırası: "
-            f"{yarin_saat07_sira.get(match_id, '-')}\n"
-            f"🏆 Yarın lig sırası: "
-            f"{yarin_lig_sira.get(match_id, '-')}\n"
+            f"⏱ Bugün saat sırası: "
+            f"{bugun_saat_sira.get(match_id, '-')}\n"
+            f"🕖 Bugün saat 07 sırası: "
+            f"{bugun_saat07_sira.get(match_id, '-')}\n"
+            f"🏆 Bugün lig sırası: "
+            f"{bugun_lig_sira.get(match_id, '-')}\n"
             f"✅ Eşleşmeler:\n"
             f"{chr(10).join(match['eslesmeler'])}"
         )

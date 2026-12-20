@@ -1138,7 +1138,8 @@ async def bildirimleri_tara(application):
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
-        ("zraporu", zraporu),\n        ("dun", dun),
+        ("zraporu", zraporu),
+        ("dun", dun),
     ]
 
     while True:
@@ -1265,7 +1266,8 @@ def main():
     application.add_handler(CommandHandler("eslesme", eslesme))
     application.add_handler(CommandHandler("2li", ikili))
     application.add_handler(CommandHandler("3luk", uc_luk))
-    application.add_handler(CommandHandler("lig", lig))\n    application.add_handler(CommandHandler("dun", dun))
+    application.add_handler(CommandHandler("lig", lig))
+    application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
 
     logging.info("MACKOLİK SIRA RADAR başlatılıyor.")

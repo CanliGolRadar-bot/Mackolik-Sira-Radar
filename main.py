@@ -208,13 +208,11 @@ def maclari_getir(tarih):
             iddaa_kodu not in (None, 0, "0", "")
         )
 
-        # Maçkolik uygulamasındaki maç sırası, İddaa butonu aktif
-        # futbol maçları üzerinden oluşur. Pasif kayıtları sıralamaya katma.
-        if not iddaa_aktif:
-            continue
-
+        # Uygulamadaki sıra, günlük futbol maç akışındaki tüm
+        # futbol kayıtları üzerinden hesaplanır. İddaa pasif kayıtlar
+        # sıra numarasını etkiler; ancak aday sonucu olarak gösterilmez.
         result = None
-        if tamamlandi and None not in (
+        if iddaa_aktif and tamamlandi and None not in (
             ht_ev, ht_dep, ft_ev, ft_dep
         ):
             if ht_dep > ht_ev and ft_ev > ft_dep:
@@ -1998,17 +1996,3 @@ def main():
     # Sayısal komut kısayolları; mevcut metin komutları korunur.
     application.add_handler(CommandHandler("1", eslesme))
     application.add_handler(CommandHandler("2", lig))
-    application.add_handler(CommandHandler("3", adaylar))
-    application.add_handler(CommandHandler("4", ters_saat_lig))
-    application.add_handler(CommandHandler("5", aralik))
-    application.add_handler(CommandHandler("6", ikili))
-    application.add_handler(CommandHandler("7", uc_luk))
-    application.add_handler(CommandHandler("8", dun))
-
-    logging.info("MACKOLİK SIRA RADAR başlatılıyor.")
-
-    application.run_polling(drop_pending_updates=True)
-
-
-if __name__ == "__main__":
-    main()

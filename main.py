@@ -509,24 +509,47 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if not uygun:
                 continue
 
-            # Aynı maçta iki seçenek de uyarsa ikisini de göster.
+            # Aynı maçta ÇŞ1 ve ÇŞ2 birlikte uyarsa tek maç kaydı altında göster.
             event_time = datetime.fromtimestamp(
                 event["d"], tz=ZoneInfo("UTC")
             ).astimezone(ISTANBUL)
-            for label, value, fark in uygun:
-                bulunanlar.append({
-                    "home": event.get("hn") or "Ev sahibi",
-                    "away": event.get("an") or "Deplasman",
-                    "league": event.get("cn") or "",
-                    "time": event_time,
-                    "kg": kg,
-                    "cs_label": label,
-                    "cs": value,
-                    "diff": fark
-                })
+            bulunanlar.append({
+                "home": event.get("hn") or "Ev sahibi",
+                "away": event.get("an") or "Deplasman",
+                "league": event.get("cn") or "",
+                "time": event_time,
+                "kg": kg,
+                "eslesmeler": uygun
+            })
 
-        await update.message.reply_text("MAÇ VAR" if bulunanlar else "MAÇ YOK")
-        return
+        if not bulunanlar:
+            await update.message.reply_text(
+                "🔎 ÇİFTE ŞANS RADAR\n\n"
+                "Koşullara uyan başlamamış maç bulunamadı."
+            )
+            return
+
+        bulunanlar.sort(key=lambda item: item["time"])
+        lines = [
+            "🎯 İDDAA.COM ÇİFTE ŞANS RADAR",
+            f"Bulunan maç: {len(bulunanlar)}",
+            "Koşul: KG Yok ile ÇŞ1 veya ÇŞ2 oran farkı ≤ 0.02",
+            ""
+        ]
+        for no, item in enumerate(bulunanlar, 1):
+            lines.append(
+                f"{no}. 🏟 {item['home']} - {item['away']}\n"
+                f"🏆 {item['league']}\n"
+                f"📅 {item['time'].strftime('%d.%m.%Y')} "
+                f"🕒 {item['time'].strftime('%H:%M')}\n"
+                f"KG Yok: {item['kg']:.2f}"
+            )
+            for label, value, fark in item["eslesmeler"]:
+                lines.append(
+                    f"{label}: {value:.2f} (Fark: {fark:.2f})"
+                )
+
+        await mesaj_gonder(update, lines)
 
     except Exception as error:
         logging.exception("İddaa.com /cs oran taraması başarısız")
@@ -562,10 +585,6 @@ def iddaa_evet_evet_oranlari(markets):
             and ("2 yari" in market_name or "ikinci yari" in market_name)
             and "karsilikli gol" in market_name
         )
-        # Bazı API kayıtlarında pazar adı kısaltılmış olabilir.
-        if "yari" in market_name and "karsilikli gol" in market_name:
-            is_half_both_score = True
-
         # Toplam gol aralığı pazarındaki 0-1 gol seçeneği.
         is_total_goal_range = (
             "toplam gol araligi" in market_name
@@ -1317,7 +1336,8 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if saat07_id == lig_id:
                 continue
 
-            if (saat07_id, lig_id) in kullanilan:
+            pair_key = tuple(sorted((saat07_id, lig_id)))
+            if pair_key in kullanilan:
                 continue
 
             b_lig = lig_sira.get(lig_id)
@@ -1336,7 +1356,7 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "lig_sira": b_lig
                 })
 
-                kullanilan.add((saat07_id, lig_id))
+                kullanilan.add(pair_key)
 
     if not bulunan_ciftler:
         await update.message.reply_text(

@@ -4,6 +4,7 @@ import logging
 import requests
 import sqlite3
 import asyncio
+import hashlib
 from contextlib import contextmanager
 
 from datetime import datetime, timedelta
@@ -361,6 +362,14 @@ async def mesaj_gonder(update, lines):
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    bildirim_db_hazirla()
+    with sqlite3.connect(BILDIRIM_DB) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO subscribers (chat_id) VALUES (?)",
+            (chat_id,)
+        )
+
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
         "/test - Veri bağlantısı\n"
@@ -939,6 +948,190 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
+
+# Bildirim kayıtları Railway üzerindeki /data kalıcı diskinde tutulur.
+BILDIRIM_DB = os.getenv("NOTIFY_DB_PATH", "/data/notifications.sqlite3")
+
+
+def bildirim_db_hazirla():
+    klasor = os.path.dirname(BILDIRIM_DB)
+    if klasor:
+        os.makedirs(klasor, exist_ok=True)
+
+    with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS subscribers (
+                chat_id INTEGER PRIMARY KEY
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sent_notifications (
+                command TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                sent_at TEXT NOT NULL,
+                PRIMARY KEY (command, fingerprint)
+            )
+        """)
+
+
+class BildirimMesaji:
+    def __init__(self):
+        self.texts = []
+
+    async def reply_text(self, text):
+        self.texts.append(str(text))
+
+
+class BildirimUpdate:
+    def __init__(self):
+        self.message = BildirimMesaji()
+
+
+def bildirim_parcalari(command, texts):
+    tam_metin = "\n\n".join(texts)
+    parcalar = [p.strip() for p in tam_metin.split("\n\n") if p.strip()]
+
+    if command == "zraporu":
+        # Z raporunda yalnızca gün içinde 2/1 veya 1/2 sonucu
+        # bulunan günlerin rapor satırları bildirilir.
+        return [
+            p for p in parcalar[1:]
+            if "2/1 - 1/2 Toplam:" in p
+            and "2/1 - 1/2 Toplam: 0" not in p
+        ]
+
+    if not parcalar:
+        return []
+
+    ilk = tam_metin.upper()
+    if any(x in ilk for x in (
+        "BULUNAMADI", "RADAR: YOK", "3'LÜK RADAR: YOK"
+    )):
+        return []
+
+    # İlk parça başlık ve toplam sayısıdır; maç parçaları sonrakilerdir.
+    return parcalar[1:]
+
+
+def bildirim_eslesme_anahtari(command, parca):
+    # Sıra numarası veya açıklama değişse bile aynı maç/çift tekrar gönderilmesin.
+    kimlik_satirlari = []
+    for satir in parca.splitlines():
+        satir = satir.strip()
+        if satir.startswith("🏟") or satir.startswith("📅"):
+            kimlik_satirlari.append(satir)
+
+    if command == "zraporu":
+        kimlik_satirlari = [
+            satir for satir in parca.splitlines()
+            if satir.startswith("📅")
+        ]
+
+    kimlik = "\n".join(kimlik_satirlari) or parca
+    return hashlib.sha256(kimlik.encode("utf-8")).hexdigest()
+
+
+async def bildirimleri_tara(application):
+    komutlar = [
+        ("aralik", aralik),
+        ("eslesme", eslesme),
+        ("2li", ikili),
+        ("3luk", uc_luk),
+        ("lig", lig),
+        ("zraporu", zraporu),
+    ]
+
+    while True:
+        await asyncio.sleep(300)
+
+        try:
+            with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+                chat_ids = [
+                    row[0] for row in conn.execute(
+                        "SELECT chat_id FROM subscribers"
+                    ).fetchall()
+                ]
+
+            if not chat_ids:
+                continue
+
+            for command, handler in komutlar:
+                fake_update = BildirimUpdate()
+
+                try:
+                    await handler(fake_update, None)
+                except Exception:
+                    logging.exception(
+                        "Otomatik bildirim taraması hata verdi: /%s",
+                        command
+                    )
+                    continue
+
+                parcalar = bildirim_parcalari(
+                    command,
+                    fake_update.message.texts
+                )
+
+                for parca in parcalar:
+                    fingerprint = bildirim_eslesme_anahtari(
+                        command, parca
+                    )
+
+                    with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+                        daha_once = conn.execute(
+                            """
+                            SELECT 1 FROM sent_notifications
+                            WHERE command = ? AND fingerprint = ?
+                            """,
+                            (command, fingerprint)
+                        ).fetchone()
+
+                    if daha_once:
+                        continue
+
+                    mesaj = (
+                        f"🔔 YENİ EŞLEŞME BİLDİRİMİ\n"
+                        f"Komut: /{command}\n\n{parca}"
+                    )
+
+                    basarili = True
+                    for chat_id in chat_ids:
+                        try:
+                            await application.bot.send_message(
+                                chat_id=chat_id,
+                                text=mesaj[:3900]
+                            )
+                        except Exception:
+                            basarili = False
+                            logging.exception(
+                                "Telegram bildirimi gönderilemedi."
+                            )
+
+                    if basarili:
+                        with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+                            conn.execute(
+                                """
+                                INSERT OR IGNORE INTO sent_notifications
+                                (command, fingerprint, sent_at)
+                                VALUES (?, ?, ?)
+                                """,
+                                (
+                                    command,
+                                    fingerprint,
+                                    datetime.now(ISTANBUL).isoformat()
+                                )
+                            )
+
+        except Exception:
+            logging.exception("Bildirim döngüsünde beklenmeyen hata.")
+
+
+async def bildirim_baslat(application):
+    bildirim_db_hazirla()
+    application.create_task(bildirimleri_tara(application))
+
+
+
 def main():
     if not TOKEN:
         raise RuntimeError(
@@ -948,6 +1141,7 @@ def main():
     application = (
         Application.builder()
         .token(TOKEN)
+        .post_init(bildirim_baslat)
         .build()
     )
 

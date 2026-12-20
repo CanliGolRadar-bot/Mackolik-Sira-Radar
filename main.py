@@ -379,7 +379,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/3luk - Son üç günün sıralama boşlukları\n"
         "/2li - Çapraz sıra eşleşmeleri\n"
         "/lig - Saat ve Saat 07 çapraz 2 sıra farkı\n"
-        "/dunluk - Dünkü Lig sıralarında 2 farkın bugünkü ortası\n"
+        "/dun - Dünkü Lig sıralarında 2 farkın bugünkü ortası\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları"
     )
 
@@ -812,7 +812,7 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
-async def dunluk(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def dun(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Dünkü 2/1-1/2 Lig sıralarında 2 fark olan çiftlerin
     arasındaki bugünkü Lig sırasındaki başlamamış maçı bulur."""
     now = datetime.now(ISTANBUL)
@@ -1138,7 +1138,7 @@ async def bildirimleri_tara(application):
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
-        ("zraporu", zraporu),\n        ("dunluk", dunluk),
+        ("zraporu", zraporu),\n        ("dun", dun),
     ]
 
     while True:
@@ -1265,7 +1265,7 @@ def main():
     application.add_handler(CommandHandler("eslesme", eslesme))
     application.add_handler(CommandHandler("2li", ikili))
     application.add_handler(CommandHandler("3luk", uc_luk))
-    application.add_handler(CommandHandler("lig", lig))\n    application.add_handler(CommandHandler("dunluk", dunluk))
+    application.add_handler(CommandHandler("lig", lig))\n    application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
 
     logging.info("MACKOLİK SIRA RADAR başlatılıyor.")

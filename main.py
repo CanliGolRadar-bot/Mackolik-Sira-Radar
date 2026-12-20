@@ -1075,6 +1075,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-```
-
-**Önemli:** Kodu burada birleştirdim ancak Railway üzerinde çalıştırıp canlı API verisiyle test etmiş değilim. Kaydedip dağıttıktan sonra önce `/test`, ardından `/lig` komutunu dene.

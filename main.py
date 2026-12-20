@@ -1818,11 +1818,9 @@ def bildirim_parcalari(command, texts):
     if any(ifade in ust for ifade in bos_sonuc_ifadeleri):
         return []
 
-    # Başlık/özet tek başına bildirim sayılmaz; gerçek maç/eşleşme satırı aranır.
-    if not any(
-        isaret in tam_metin
-        for isaret in ("🏟", "🔗 EŞLEŞME", "🔗 ESLESME", "🎯 BUGÜNKÜ ADAY")
-    ):
+    # Raporların biçimi komuta göre değişebilir; emojiye bağlı kalma.
+    # Gerçek sonuç içeriği varsa bildirimi gönder.
+    if "BULUNAN MAÇ: 0" in ust or "BULUNAN MAC: 0" in ust:
         return []
 
     return [tam_metin]
@@ -1839,17 +1837,27 @@ def bildirim_eslesme_anahtari(command, parca):
 
 async def bildirimleri_tara(application):
     # Z raporu otomatik bildirime dahil değildir.
+    # Z raporu bilerek hariç; diğer maç/oran raporları otomatik taranır.
     komutlar = [
+        ("adaylar", adaylar),
         ("aralik", aralik),
         ("eslesme", eslesme),
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
         ("dun", dun),
+        ("cs", cs),
+        ("evet", evet),
+        ("iy", iy),
+        ("ms", ms),
     ]
 
+    ilk_tarama = True
     while True:
-        await asyncio.sleep(300)
+        if ilk_tarama:
+            ilk_tarama = False
+        else:
+            await asyncio.sleep(300)
 
         try:
             with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
@@ -1859,6 +1867,7 @@ async def bildirimleri_tara(application):
                     ).fetchall()
                 ]
 
+            logging.info("Bildirim taraması başladı: abone=%s, komut=%s", len(chat_ids), len(komutlar))
             if not chat_ids:
                 continue
 
@@ -1877,6 +1886,10 @@ async def bildirimleri_tara(application):
                 parcalar = bildirim_parcalari(
                     command,
                     fake_update.message.texts
+                )
+                logging.info(
+                    "Bildirim raporu tarandı: /%s, mesaj=%s, gönderilecek=%s",
+                    command, len(fake_update.message.texts), len(parcalar)
                 )
 
                 for parca in parcalar:

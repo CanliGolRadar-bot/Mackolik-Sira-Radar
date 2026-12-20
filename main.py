@@ -27,206 +27,6 @@ MACKOLIK_URL = (
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 
 
-# Sıra kayıtları Railway kalıcı diskinde tutulur.
-RANK_DB_PATH = os.getenv("RANK_DB_PATH", "/data/rank_snapshots.sqlite3")
-
-
-@contextmanager
-def veritabani_baglantisi():
-    klasor = os.path.dirname(RANK_DB_PATH)
-    if klasor:
-        os.makedirs(klasor, exist_ok=True)
-
-    conn = sqlite3.connect(RANK_DB_PATH, timeout=30)
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS rank_snapshots (
-                match_date TEXT NOT NULL,
-                list_type TEXT NOT NULL,
-                match_id TEXT NOT NULL,
-                rank_no INTEGER NOT NULL,
-                PRIMARY KEY (match_date, list_type, match_id)
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS cycle_captures (
-                cycle_start TEXT PRIMARY KEY,
-                captured_at TEXT NOT NULL
-            )
-        """)
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
-def sira_haritasi_olustur(liste):
-    return {
-        match["id"]: sira
-        for sira, match in enumerate(liste, 1)
-    }
-
-
-def dongu_baslangici(tarih):
-    # Cuma ve Salı 00:00 başlangıçlı kayıt dönemleri.
-    cuma = tarih - timedelta(days=(tarih.weekday() - 4) % 7)
-    sali = tarih - timedelta(days=(tarih.weekday() - 1) % 7)
-    return max(cuma, sali)
-
-
-def dongu_tarihleri(baslangic):
-    gun_sayisi = 4 if baslangic.weekday() == 4 else 3
-    return [
-        baslangic + timedelta(days=i)
-        for i in range(gun_sayisi)
-    ]
-
-
-def dongu_kayitli_mi(baslangic):
-    with veritabani_baglantisi() as conn:
-        row = conn.execute(
-            "SELECT 1 FROM cycle_captures WHERE cycle_start = ?",
-            (baslangic.isoformat(),)
-        ).fetchone()
-    return row is not None
-
-
-def gun_siralarini_kaydet(tarih, maclar):
-    lig, saat, saat07 = siralamalari_olustur(maclar)
-    haritalar = {
-        "lig": sira_haritasi_olustur(lig),
-        "saat": sira_haritasi_olustur(saat),
-        "saat07": sira_haritasi_olustur(saat07),
-        "ters_saat": sira_haritasi_olustur(list(reversed(saat)))
-    }
-
-    tarih_str = tarih.isoformat()
-    with veritabani_baglantisi() as conn:
-        conn.execute(
-            "DELETE FROM rank_snapshots WHERE match_date = ?",
-            (tarih_str,)
-        )
-        for liste_tipi, harita in haritalar.items():
-            conn.executemany(
-                """INSERT INTO rank_snapshots
-                   (match_date, list_type, match_id, rank_no)
-                   VALUES (?, ?, ?, ?)""",
-                [
-                    (tarih_str, liste_tipi, match_id, rank_no)
-                    for match_id, rank_no in harita.items()
-                ]
-            )
-
-
-def donguyu_kaydet(baslangic):
-    logging.info("Sıra arşivi alınıyor: %s", baslangic.isoformat())
-    for tarih in dongu_tarihleri(baslangic):
-        _, maclar = maclari_getir(tarih)
-        gun_siralarini_kaydet(tarih, maclar)
-
-    with veritabani_baglantisi() as conn:
-        conn.execute(
-            """INSERT OR REPLACE INTO cycle_captures
-               (cycle_start, captured_at) VALUES (?, ?)""",
-            (
-                baslangic.isoformat(),
-                datetime.now(ISTANBUL).isoformat()
-            )
-        )
-    logging.info("Sıra arşivi tamamlandı: %s", baslangic.isoformat())
-
-
-def aktif_donguyu_gerekirse_kaydet():
-    baslangic = dongu_baslangici(datetime.now(ISTANBUL).date())
-    if not dongu_kayitli_mi(baslangic):
-        try:
-            donguyu_kaydet(baslangic)
-        except Exception:
-            logging.exception(
-                "Eksik sıra arşivi oluşturulamadı: %s",
-                baslangic.isoformat()
-            )
-
-
-def siralama_haritasi_getir(tarih, liste, liste_tipi):
-    tarih_str = tarih.isoformat()
-
-    with veritabani_baglantisi() as conn:
-        rows = conn.execute(
-            """SELECT match_id, rank_no FROM rank_snapshots
-               WHERE match_date = ? AND list_type = ?""",
-            (tarih_str, liste_tipi)
-        ).fetchall()
-
-        harita = {
-            str(match_id): int(rank_no)
-            for match_id, rank_no in rows
-        }
-
-        # Arşivden sonra eklenen maçlar mevcut sıralamayı kaydırmaz;
-        # listenin sonuna yeni sıra numarası alırlar.
-        eksikler = [
-            match for match in liste
-            if match["id"] not in harita
-        ]
-        sonraki_sira = max(harita.values(), default=0) + 1
-
-        for match in eksikler:
-            harita[match["id"]] = sonraki_sira
-            conn.execute(
-                """INSERT OR IGNORE INTO rank_snapshots
-                   (match_date, list_type, match_id, rank_no)
-                   VALUES (?, ?, ?, ?)""",
-                (tarih_str, liste_tipi, match["id"], sonraki_sira)
-            )
-            sonraki_sira += 1
-
-    return harita
-
-
-def sabit_siralamalari_uygula(tarih, lig, saat, saat07):
-    haritalar = {
-        "lig": siralama_haritasi_getir(tarih, lig, "lig"),
-        "saat": siralama_haritasi_getir(tarih, saat, "saat"),
-        "saat07": siralama_haritasi_getir(tarih, saat07, "saat07")
-    }
-
-    lig.sort(key=lambda m: haritalar["lig"].get(m["id"], 10**9))
-    saat.sort(key=lambda m: haritalar["saat"].get(m["id"], 10**9))
-    saat07.sort(key=lambda m: haritalar["saat07"].get(m["id"], 10**9))
-    return haritalar
-
-
-def sonraki_kayit_zamani(simdi):
-    adaylar = []
-    for offset in range(0, 9):
-        tarih = simdi.date() + timedelta(days=offset)
-        if tarih.weekday() in (1, 4):
-            aday = datetime.combine(tarih, datetime.min.time(), tzinfo=ISTANBUL)
-            if aday > simdi:
-                adaylar.append(aday)
-    return min(adaylar)
-
-
-async def sira_arsiv_zamanlayici(application):
-    while True:
-        simdi = datetime.now(ISTANBUL)
-        hedef = sonraki_kayit_zamani(simdi)
-        await asyncio.sleep(max(1, (hedef - simdi).total_seconds()))
-
-        # API geçici olarak cevap vermezse aynı arşivi 15 dakikada
-        # bir yeniden dene; haftalık pencereyi kaçırma.
-        while not dongu_kayitli_mi(hedef.date()):
-            try:
-                await asyncio.to_thread(donguyu_kaydet, hedef.date())
-            except Exception:
-                logging.exception("Zamanlanmış sıra arşivi başarısız; 15 dakika sonra tekrar denenecek.")
-                await asyncio.sleep(900)
-
-
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Referer": "https://www.mackolik.com/",
@@ -479,13 +279,10 @@ def mackolik_listeleri():
     toplam, maclar = maclari_getir(now.date())
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
-    haritalar = sabit_siralamalari_uygula(
-        now.date(), lig, saat, saat07
-    )
 
-    lig_sira = haritalar["lig"]
-    saat_sira = haritalar["saat"]
-    saat07_sira = haritalar["saat07"]
+    lig_sira = {m["id"]: i for i, m in enumerate(lig, 1)}
+    saat_sira = {m["id"]: i for i, m in enumerate(saat, 1)}
+    saat07_sira = {m["id"]: i for i, m in enumerate(saat07, 1)}
 
     adaylar = []
 
@@ -1021,16 +818,6 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     dun_lig, dun_saat, dun_saat07 = siralamalari_olustur(dun_maclar)
     bugun_lig, bugun_saat, bugun_saat07 = siralamalari_olustur(bugun_maclar)
 
-    iki_gun_haritalar = sabit_siralamalari_uygula(
-        iki_gun_once, iki_gun_lig, iki_gun_saat, iki_gun_saat07
-    )
-    dun_haritalar = sabit_siralamalari_uygula(
-        dun, dun_lig, dun_saat, dun_saat07
-    )
-    bugun_haritalar = sabit_siralamalari_uygula(
-        bugun, bugun_lig, bugun_saat, bugun_saat07
-    )
-
     gunluk_listeler = {
         "Saat": (iki_gun_saat, dun_saat, bugun_saat),
         "Saat 07": (iki_gun_saat07, dun_saat07, bugun_saat07),
@@ -1104,13 +891,16 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _, maclar = maclari_getir(tarih)
 
             lig, saat, saat07 = siralamalari_olustur(maclar)
-            haritalar = sabit_siralamalari_uygula(
-                tarih, lig, saat, saat07
-            )
 
-            ters_saat_sira = siralama_haritasi_getir(
-                tarih, list(reversed(saat)), "ters_saat"
-            )
+            haritalar = {
+                "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
+                "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
+                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)}
+            }
+            ters_saat_sira = {
+                m["id"]: i
+                for i, m in enumerate(reversed(saat), 1)
+            }
 
             sonuc_maclari = [
                 match for match in maclar
@@ -1149,23 +939,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
-async def bot_baslatildi(application):
-    await asyncio.to_thread(aktif_donguyu_gerekirse_kaydet)
-    application.bot_data["sira_arsiv_task"] = asyncio.create_task(
-        sira_arsiv_zamanlayici(application)
-    )
-
-
-async def bot_durduruluyor(application):
-    task = application.bot_data.get("sira_arsiv_task")
-    if task:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-
 def main():
     if not TOKEN:
         raise RuntimeError(
@@ -1175,8 +948,6 @@ def main():
     application = (
         Application.builder()
         .token(TOKEN)
-        .post_init(bot_baslatildi)
-        .post_shutdown(bot_durduruluyor)
         .build()
     )
 

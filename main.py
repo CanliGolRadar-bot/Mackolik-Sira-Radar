@@ -379,6 +379,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/3luk - Son üç günün sıralama boşlukları\n"
         "/2li - Çapraz sıra eşleşmeleri\n"
         "/lig - Saat ve Saat 07 çapraz 2 sıra farkı\n"
+        "/dunluk - Dünkü Lig sıralarında 2 farkın bugünkü ortası\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları"
     )
 
@@ -824,7 +825,7 @@ async def dunluk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as error:
         logging.exception("Dünlük radar veri hatası")
         await update.message.reply_text(
-            f"❌ DÜNLÜK RADAR VERİ HATASI\\n\\n{str(error)[:1500]}"
+            f"❌ DÜNLÜK RADAR VERİ HATASI\n\n{str(error)[:1500]}"
         )
         return
 
@@ -866,7 +867,7 @@ async def dunluk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not bulunanlar:
         await update.message.reply_text(
-            "🔎 DÜNLÜK LİG RADAR\\n\\n"
+            "🔎 DÜNLÜK LİG RADAR\n\n"
             "Dünkü 2/1-1/2 Lig sıralarında 2 fark bulunup "
             "arasındaki bugünkü sırada başlamamış maç yok."
         )
@@ -885,18 +886,18 @@ async def dunluk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for hedef in sirali:
         lines.append(
-            f"🎯 BUGÜNKÜ ADAY\\n"
-            f"🏟 {hedef['name']}\\n"
-            f"🏆 Lig: {hedef['league']}\\n"
-            f"📅 {hedef['date']}  🕒 {hedef['time']}\\n"
+            f"🎯 BUGÜNKÜ ADAY\n"
+            f"🏟 {hedef['name']}\n"
+            f"🏆 Lig: {hedef['league']}\n"
+            f"📅 {hedef['date']}  🕒 {hedef['time']}\n"
             f"🏆 Bugünkü Lig sırası: {hedef['lig_sira']}"
         )
 
         for sira_a, mac_a, sira_b, mac_b in hedef["eslesmeler"]:
             lines.append(
-                "\\n🔗 DÜNKÜ KAYNAK ÇİFTİ\\n"
-                f"🏟 {sira_a}. sıra: {mac_a['name']} ({mac_a['result']})\\n"
-                f"🏟 {sira_b}. sıra: {mac_b['name']} ({mac_b['result']})\\n"
+                "\n🔗 DÜNKÜ KAYNAK ÇİFTİ\n"
+                f"🏟 {sira_a}. sıra: {mac_a['name']} ({mac_a['result']})\n"
+                f"🏟 {sira_b}. sıra: {mac_b['name']} ({mac_b['result']})\n"
                 f"✅ Sıra farkı: 2 → Aradaki sıra: {hedef['lig_sira']}"
             )
 

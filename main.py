@@ -496,12 +496,12 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         bulunanlar = []
         for event, kg, c1, c2, error in results:
-            if error or kg is None or kg < 1.80:
+            if error or kg is None:
                 continue
 
             uygun = []
             for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2)):
-                if value is None or value < 1.80:
+                if value is None:
                     continue
                 fark = abs(kg - value)
                 if fark <= 0.0200001:

@@ -1495,42 +1495,38 @@ class BildirimUpdate:
 
 
 def bildirim_parcalari(command, texts):
-    tam_metin = "\n\n".join(texts)
-    parcalar = [p.strip() for p in tam_metin.split("\n\n") if p.strip()]
-
-    if command == "zraporu":
-        # Her günün Z raporu bloğunu tek bildirimde tut.
-        gun_bloklari = []
-        aktif_blok = []
-
-        for parca in parcalar:
-            if parca.startswith("📅 "):
-                if aktif_blok:
-                    blok = "\\n\\n".join(aktif_blok)
-                    if "2/1 - 1/2 Toplam: 0" not in blok:
-                        gun_bloklari.append(blok)
-                aktif_blok = [parca]
-            elif aktif_blok:
-                aktif_blok.append(parca)
-
-        if aktif_blok:
-            blok = "\\n\\n".join(aktif_blok)
-            if "2/1 - 1/2 Toplam: 0" not in blok:
-                gun_bloklari.append(blok)
-
-        return gun_bloklari
-
-    if not parcalar:
+    # Handler çıktısı mesaj_gonder tarafından tek metin olarak toplanır.
+    # Sonuç varsa raporun tamamını tek bildirim olarak gönder.
+    tam_metin = "\n\n".join(
+        str(item).strip() for item in texts if str(item).strip()
+    ).strip()
+    if not tam_metin:
         return []
 
-    ilk = tam_metin.upper()
-    if any(x in ilk for x in (
-        "BULUNAMADI", "RADAR: YOK", "3'LÜK RADAR: YOK"
-    )):
+    ust = tam_metin.upper()
+    bos_sonuc_ifadeleri = (
+        "BULUNAMADI",
+        "MAÇ BULUNAMADI",
+        "MAC BULUNAMADI",
+        "RADAR: YOK",
+        "EŞLEŞMESİ BULUNAMADI",
+        "ESLESMESI BULUNAMADI",
+        "BAŞLAMAMIŞ MAÇ YOK",
+        "BASLAMAMIS MAC YOK",
+        "UYGUN MAÇ BULUNAMADI",
+        "UYGUN MAC BULUNAMADI",
+    )
+    if any(ifade in ust for ifade in bos_sonuc_ifadeleri):
         return []
 
-    # İlk parça başlık ve toplam sayısıdır; maç parçaları sonrakilerdir.
-    return parcalar[1:]
+    # Başlık/özet tek başına bildirim sayılmaz; gerçek maç/eşleşme satırı aranır.
+    if not any(
+        isaret in tam_metin
+        for isaret in ("🏟", "🔗 EŞLEŞME", "🔗 ESLESME", "🎯 BUGÜNKÜ ADAY")
+    ):
+        return []
+
+    return [tam_metin]
 
 
 def bildirim_eslesme_anahtari(command, parca):
@@ -1551,13 +1547,13 @@ def bildirim_eslesme_anahtari(command, parca):
 
 
 async def bildirimleri_tara(application):
+    # Z raporu otomatik bildirime dahil değildir.
     komutlar = [
         ("aralik", aralik),
         ("eslesme", eslesme),
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
-        ("zraporu", zraporu),
         ("dun", dun),
     ]
 
@@ -1614,18 +1610,33 @@ async def bildirimleri_tara(application):
                         f"Komut: /{command}\n\n{parca}"
                     )
 
+                    # Uzun raporları kesmeden, Telegram sınırına göre böl.
+                    parca_mesajlari = []
+                    kalan = mesaj
+                    while kalan:
+                        if len(kalan) <= 3900:
+                            parca_mesajlari.append(kalan)
+                            break
+                        kesme = kalan.rfind("\\n", 0, 3900)
+                        if kesme <= 0:
+                            kesme = 3900
+                        parca_mesajlari.append(kalan[:kesme])
+                        kalan = kalan[kesme:].lstrip()
+
                     basarili = True
                     for chat_id in chat_ids:
-                        try:
-                            await application.bot.send_message(
-                                chat_id=chat_id,
-                                text=mesaj[:3900]
-                            )
-                        except Exception:
-                            basarili = False
-                            logging.exception(
-                                "Telegram bildirimi gönderilemedi."
-                            )
+                        for parca_mesaj in parca_mesajlari:
+                            try:
+                                await application.bot.send_message(
+                                    chat_id=chat_id,
+                                    text=parca_mesaj
+                                )
+                            except Exception:
+                                basarili = False
+                                logging.exception(
+                                    "Telegram bildirimi gönderilemedi."
+                                )
+                                break
 
                     if basarili:
                         with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:

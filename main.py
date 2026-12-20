@@ -1235,22 +1235,25 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for tarih in tarihler:
             _, maclar = maclari_getir(tarih)
 
-            lig, saat, saat07 = siralamalari_olustur(maclar)
+            lig, saat, _ = siralamalari_olustur(maclar)
             gece = [m for m in saat if m["datetime"].hour < 7]
+            saat07 = [m for m in saat if m["datetime"].hour >= 7]
 
-            # Üç listenin de sıra numaraları sondan başa verilir.
+            # Saat sırası 00:00'dan gün sonuna kadar kesintisiz devam eder.
+            duz_haritalar = {
+                "gece": {m["id"]: i for i, m in enumerate(saat, 1)},
+                "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
+                "lig": {m["id"]: i for i, m in enumerate(lig, 1)}
+            }
             ters_haritalar = {
                 "gece": {
-                    m["id"]: i
-                    for i, m in enumerate(reversed(gece), 1)
+                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
                 },
                 "saat": {
-                    m["id"]: i
-                    for i, m in enumerate(reversed(saat), 1)
+                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
                 },
                 "lig": {
-                    m["id"]: i
-                    for i, m in enumerate(reversed(lig), 1)
+                    m["id"]: i for i, m in enumerate(reversed(lig), 1)
                 }
             }
 
@@ -1258,11 +1261,19 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 match for match in maclar
                 if match["result"] in ("2/1", "1/2")
             ]
+            gece_sonuclari = [
+                match for match in sonuc_maclari
+                if match["datetime"].hour < 7
+            ]
+            saat_sonuclari = [
+                match for match in sonuc_maclari
+                if match["datetime"].hour >= 7
+            ]
 
-            def siralar_yaz(harita):
+            def siralar_yaz(harita, liste):
                 degerler = sorted(
                     harita[match["id"]]
-                    for match in sonuc_maclari
+                    for match in liste
                     if match["id"] in harita
                 )
                 return " | ".join(map(str, degerler)) if degerler else "Yok"
@@ -1270,9 +1281,14 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                f"🌙 Gece: {siralar_yaz(ters_haritalar['gece'])}",
-                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'])}",
-                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'])}",
+                "🟢 DÜZ",
+                f"🌙 Gece: {siralar_yaz(duz_haritalar['gece'], gece_sonuclari)}",
+                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'], saat_sonuclari)}",
+                f"📋 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
+                "🔴 TERS",
+                f"🌙 Gece: {siralar_yaz(ters_haritalar['gece'], gece_sonuclari)}",
+                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'], saat_sonuclari)}",
+                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
                 ""
             ])
 

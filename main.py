@@ -1530,19 +1530,11 @@ def bildirim_parcalari(command, texts):
 
 
 def bildirim_eslesme_anahtari(command, parca):
-    # Sıra numarası veya açıklama değişse bile aynı maç/çift tekrar gönderilmesin.
-    kimlik_satirlari = []
-    for satir in parca.splitlines():
-        satir = satir.strip()
-        if satir.startswith("🏟") or satir.startswith("📅"):
-            kimlik_satirlari.append(satir)
-
-    if command == "zraporu":
-        # Z raporu maç isimlerini içermediğinden, aynı günün sıra özeti
-        # değiştiğinde yeni rapor sürümü bildirilir.
-        kimlik_satirlari = parca.splitlines()
-
-    kimlik = "\n".join(kimlik_satirlari) or parca
+    # Aynı komutun aynı raporu tekrar gönderilmesin.
+    # Tam rapor özeti kullanılır; aynı gün içindeki farklı maçlar ayırt edilir.
+    kimlik = "\n".join(
+        satir.strip() for satir in parca.splitlines() if satir.strip()
+    )
     return hashlib.sha256(kimlik.encode("utf-8")).hexdigest()
 
 
@@ -1617,7 +1609,7 @@ async def bildirimleri_tara(application):
                         if len(kalan) <= 3900:
                             parca_mesajlari.append(kalan)
                             break
-                        kesme = kalan.rfind("\\n", 0, 3900)
+                        kesme = kalan.rfind("\n", 0, 3900)
                         if kesme <= 0:
                             kesme = 3900
                         parca_mesajlari.append(kalan[:kesme])

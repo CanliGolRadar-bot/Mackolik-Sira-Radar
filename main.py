@@ -687,6 +687,158 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+def iddaa_iy_oranlari(markets):
+    """KG Yok ve İlk Yarı 1/X/2 pazarlarından ilgili oranları alır."""
+    kg_yok = None
+    ilk_yari_1 = None
+    ilk_yari_2 = None
+
+    for market in markets or []:
+        if not isinstance(market, dict):
+            continue
+
+        market_name = iddaa_metin_normalize(iddaa_market_adi(market))
+        options = market.get("o") or []
+        market_type = market.get("t")
+        sub_type = market.get("st")
+
+        # KG Yok pazarı.
+        if market_type == 2 and sub_type == 89:
+            for option in options:
+                if not isinstance(option, dict):
+                    continue
+                option_name = iddaa_metin_normalize(option.get("n"))
+                if option_name in ("yok", "hayir"):
+                    kg_yok = oran_float(option.get("odd"))
+
+        # İlk yarı sonucu pazarı; maç sonucu veya ikinci yarı pazarı alınmaz.
+        is_first_half_result = (
+            ("ilk yari" in market_name or "1 yari" in market_name)
+            and any(term in market_name for term in (
+                "sonucu", "1x2", "mac sonucu", "match result"
+            ))
+        )
+        if not is_first_half_result:
+            continue
+
+        for option in options:
+            if not isinstance(option, dict):
+                continue
+            option_name = iddaa_metin_normalize(option.get("n"))
+            odd = oran_float(option.get("odd"))
+            if odd is None:
+                continue
+
+            if option_name in ("1", "ev sahibi"):
+                ilk_yari_1 = odd
+            elif option_name in ("2", "deplasman"):
+                ilk_yari_2 = odd
+
+    return kg_yok, ilk_yari_1, ilk_yari_2
+
+
+async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """KG Yok > 2.00 ve İlk Yarı 1 veya 2 > 2.00 maçlarını listeler."""
+    await update.message.reply_text("🔎 İDDAA.COM /İY ORANLARI TARANIYOR...")
+
+    try:
+        payload = await asyncio.to_thread(
+            iddaa_json_get,
+            f"{IDDAA_SPORTSBOOK_URL}/events",
+            {"st": 1, "type": 0, "version": 0}
+        )
+        events = (payload.get("data") or {}).get("events") or []
+        now_ts = datetime.now(ISTANBUL).timestamp()
+        events = [
+            event for event in events
+            if isinstance(event, dict)
+            and not event.get("il")
+            and isinstance(event.get("d"), (int, float))
+            and event["d"] > now_ts
+        ]
+
+        def event_detail(event):
+            try:
+                detail = iddaa_json_get(
+                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
+                )
+                markets = (detail.get("data") or {}).get("m")
+                if markets is None:
+                    markets = event.get("m") or []
+                kg, iy1, iy2 = iddaa_iy_oranlari(markets)
+                return event, kg, iy1, iy2, None
+            except Exception as error:
+                return event, None, None, None, str(error)
+
+        from concurrent.futures import ThreadPoolExecutor
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = await loop.run_in_executor(
+                pool, lambda: list(pool.map(event_detail, events))
+            )
+
+        bulunanlar = []
+        for event, kg, iy1, iy2, error in results:
+            if error or kg is None or kg <= 2.00:
+                continue
+
+            uygun_iy = [
+                ("İlk Yarı 1", iy1),
+                ("İlk Yarı 2", iy2)
+            ]
+            uygun_iy = [
+                (label, odd) for label, odd in uygun_iy
+                if odd is not None and odd > 2.00
+            ]
+            if not uygun_iy:
+                continue
+
+            event_time = datetime.fromtimestamp(
+                event["d"], tz=ZoneInfo("UTC")
+            ).astimezone(ISTANBUL)
+
+            for label, odd in uygun_iy:
+                bulunanlar.append({
+                    "home": event.get("hn") or "Ev sahibi",
+                    "away": event.get("an") or "Deplasman",
+                    "league": event.get("cn") or "",
+                    "time": event_time,
+                    "kg": kg,
+                    "iy_label": label,
+                    "iy": odd
+                })
+
+        bulunanlar.sort(key=lambda item: item["time"])
+        if not bulunanlar:
+            await update.message.reply_text(
+                "🔎 /İY SONUCU\\n\\n"
+                "Koşullara uyan başlamamış maç bulunamadı."
+            )
+            return
+
+        lines = [
+            "🎯 İDDAA.COM /İY RADAR",
+            f"Bulunan eşleşme: {len(bulunanlar)}",
+            "Koşul: KG Yok > 2.00 ve İlk Yarı 1 veya 2 > 2.00",
+            ""
+        ]
+        for no, item in enumerate(bulunanlar, 1):
+            lines.append(
+                f"{no}. 🏟 {item['home']} - {item['away']}\\n"
+                f"🏆 {item['league']}\\n"
+                f"📅 {item['time'].strftime('%d.%m.%Y')} "
+                f"🕒 {item['time'].strftime('%H:%M')}\\n"
+                f"KG Yok: {item['kg']:.2f}\\n"
+                f"{item['iy_label']}: {item['iy']:.2f}"
+            )
+
+        await mesaj_gonder(update, lines)
+
+    except Exception:
+        logging.exception("İddaa.com /iy oran taraması başarısız")
+        await update.message.reply_text("HATA")
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     bildirim_db_hazirla()
@@ -714,7 +866,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/8 - Dün (/dun)\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları\n"
         "/cs - KG Yok / ÇŞ1 / ÇŞ2 oran eşleşmesi\n"
-        "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar"
+        "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar\\n"
+        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar"
     )
 
 
@@ -1674,6 +1827,7 @@ def main():
     application.add_handler(CommandHandler("zraporu", zraporu))
     application.add_handler(CommandHandler("cs", cs))
     application.add_handler(CommandHandler("evet", evet))
+    application.add_handler(CommandHandler("iy", iy))
 
     # Sayısal komut kısayolları; mevcut metin komutları korunur.
     application.add_handler(CommandHandler("1", eslesme))

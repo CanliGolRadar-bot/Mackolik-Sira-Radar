@@ -1369,33 +1369,28 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
-
     tarihler = [
         now.date() - timedelta(days=2),
         now.date() - timedelta(days=1),
         now.date()
     ]
-
     lines = ["📌 Z RAPORU", ""]
 
     try:
         for tarih in tarihler:
             _, maclar = maclari_getir(tarih)
-
             lig, saat, _ = siralamalari_olustur(maclar)
-            gece = [m for m in saat if m["datetime"].hour < 7]
+
+            # Saat: 00:00'dan gün sonuna kadar kesintisiz sıra.
+            # Gündüz: 07:00'dan başlayan, kendi içinde 1'den numaralanan sıra.
             saat07 = [m for m in saat if m["datetime"].hour >= 7]
 
-            # Saat sırası 00:00'dan gün sonuna kadar kesintisiz devam eder.
             duz_haritalar = {
-                "gece": {m["id"]: i for i, m in enumerate(saat, 1)},
+                "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "lig": {m["id"]: i for i, m in enumerate(lig, 1)}
+                "gunduz": {m["id"]: i for i, m in enumerate(saat07, 1)}
             }
             ters_haritalar = {
-                "gece": {
-                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
-                },
                 "saat": {
                     m["id"]: i for i, m in enumerate(reversed(saat), 1)
                 },
@@ -1408,10 +1403,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 match for match in maclar
                 if match["result"] in ("2/1", "1/2")
             ]
-            # Gece sırası günün tamamındaki maçların 00:00'dan
-            # itibaren aldığı sıradır; gündüz sonuçları da burada görünür.
-            gece_sonuclari = sonuc_maclari
-            saat_sonuclari = [
+            gunduz_sonuclari = [
                 match for match in sonuc_maclari
                 if match["datetime"].hour >= 7
             ]
@@ -1427,14 +1419,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                "🟢 DÜZ",
-                f"🌙 Gece: {siralar_yaz(duz_haritalar['gece'], gece_sonuclari)}",
-                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'], saat_sonuclari)}",
                 f"📋 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
-                "🔴 TERS",
-                f"🌙 Gece: {siralar_yaz(ters_haritalar['gece'], gece_sonuclari)}",
-                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'], saat_sonuclari)}",
-                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
+                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'], sonuc_maclari)}",
+                f"🌞 Gündüz: {siralar_yaz(duz_haritalar['gunduz'], gunduz_sonuclari)}",
+                f"🔄 Ters Saat: {siralar_yaz(ters_haritalar['saat'], sonuc_maclari)}",
+                f"🔁 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
                 ""
             ])
 

@@ -797,16 +797,14 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 event["d"], tz=ZoneInfo("UTC")
             ).astimezone(ISTANBUL)
 
-            for label, odd in uygun_iy:
-                bulunanlar.append({
-                    "home": event.get("hn") or "Ev sahibi",
-                    "away": event.get("an") or "Deplasman",
-                    "league": event.get("cn") or "",
-                    "time": event_time,
-                    "kg": kg,
-                    "iy_label": label,
-                    "iy": odd
-                })
+            bulunanlar.append({
+                "home": event.get("hn") or "Ev sahibi",
+                "away": event.get("an") or "Deplasman",
+                "league": event.get("cn") or "",
+                "time": event_time,
+                "kg": kg,
+                "iy_uygunlar": uygun_iy
+            })
 
         bulunanlar.sort(key=lambda item: item["time"])
         if not bulunanlar:
@@ -829,7 +827,10 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📅 {item['time'].strftime('%d.%m.%Y')} "
                 f"🕒 {item['time'].strftime('%H:%M')}\\n"
                 f"KG Yok: {item['kg']:.2f}\\n"
-                f"{item['iy_label']}: {item['iy']:.2f}"
+                + " | ".join(
+                    f"{label}: {odd:.2f}"
+                    for label, odd in item["iy_uygunlar"]
+                )
             )
 
         await mesaj_gonder(update, lines)

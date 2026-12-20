@@ -4,6 +4,7 @@ import logging
 import requests
 import sqlite3
 import asyncio
+from contextlib import contextmanager
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -30,28 +31,36 @@ ISTANBUL = ZoneInfo("Europe/Istanbul")
 RANK_DB_PATH = os.getenv("RANK_DB_PATH", "/data/rank_snapshots.sqlite3")
 
 
+@contextmanager
 def veritabani_baglantisi():
     klasor = os.path.dirname(RANK_DB_PATH)
     if klasor:
         os.makedirs(klasor, exist_ok=True)
 
     conn = sqlite3.connect(RANK_DB_PATH, timeout=30)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS rank_snapshots (
-            match_date TEXT NOT NULL,
-            list_type TEXT NOT NULL,
-            match_id TEXT NOT NULL,
-            rank_no INTEGER NOT NULL,
-            PRIMARY KEY (match_date, list_type, match_id)
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS cycle_captures (
-            cycle_start TEXT PRIMARY KEY,
-            captured_at TEXT NOT NULL
-        )
-    """)
-    return conn
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS rank_snapshots (
+                match_date TEXT NOT NULL,
+                list_type TEXT NOT NULL,
+                match_id TEXT NOT NULL,
+                rank_no INTEGER NOT NULL,
+                PRIMARY KEY (match_date, list_type, match_id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS cycle_captures (
+                cycle_start TEXT PRIMARY KEY,
+                captured_at TEXT NOT NULL
+            )
+        """)
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def sira_haritasi_olustur(liste):

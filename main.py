@@ -421,6 +421,11 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     total, iddaa_total, lig, saat, saat07, maclar, now = result
 
+    # Z Raporu ile aynı hesap: Saat listesinin sondan başa sıra numarası.
+    ters_saat_sira = {
+        m["id"]: i for i, m in enumerate(reversed(saat), 1)
+    }
+
     if not maclar:
         await update.message.reply_text(
             "Bugün 2/1 veya 1/2 biten maç bulunamadı."
@@ -440,6 +445,7 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🔄 HT/FT: {match['result']}\n"
             f"⏱ Saat sırası: {match['saat_sira']}\n"
             f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
+            f"🔄 Ters Saat sırası: {ters_saat_sira.get(match['id'], '-')}\n"
             f"🏆 Lig sırası: {match['lig_sira']}"
         )
 

@@ -1,7 +1,7 @@
 
 import os
 import logging
-import requests
+from curl_cffi import requests
 import sqlite3
 import asyncio
 import hashlib
@@ -20,10 +20,8 @@ logging.basicConfig(
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
-MACKOLIK_URL = (
-    "https://www.mackolik.com/perform/p0/ajax/components/"
-    "competition/livescores/json"
-)
+# Maçkolik mobil uygulamasının kullandığı canlı veri servisi.
+MACKOLIK_URL = "https://vd.mackolik.com/livedata"
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 
@@ -137,108 +135,89 @@ def mac_sonucu(match):
 
 
 def maclari_getir(tarih):
-    tarih_str = tarih.strftime("%Y-%m-%d")
-
+    # Mobil uygulamanın maç akışını ve doğal sırasını doğrudan kullan.
+    tarih_str = tarih.strftime("%d/%m/%Y")
     response = requests.get(
         MACKOLIK_URL,
-        params={
-            "sports[]": "Soccer",
-            "matchDate": tarih_str
+        params={"date": tarih_str},
+        impersonate="chrome120",
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+            "Referer": "https://arsiv.mackolik.com/Canli-Sonuclar"
         },
-        headers=HEADERS,
         timeout=30
     )
-
     response.raise_for_status()
     payload = response.json()
-
     if not isinstance(payload, dict):
-        raise ValueError("Maçkolik beklenmeyen veri döndürdü.")
+        raise ValueError("Maçkolik mobil veri servisi beklenmeyen veri döndürdü.")
 
-    data = payload.get("data", payload)
-
-    if not isinstance(data, dict):
-        raise ValueError("Maçkolik veri alanı okunamadı.")
-
-    matches_raw = data.get("matches") or []
-    competitions_raw = data.get("competitions") or []
-
-    matches = kayitlari_listeye_cevir(matches_raw)
-    competitions = kayitlari_listeye_cevir(competitions_raw)
-
-    lig_isimleri = {}
-
-    for competition in competitions:
-        comp_id = str(competition.get("id") or "")
-
-        if not comp_id:
-            continue
-
-        lig_isimleri[comp_id] = (
-            competition.get("name")
-            or competition.get("competitionName")
-            or "Lig"
-        )
-
+    rows = payload.get("m") or []
     maclar = []
+    for app_sira, row in enumerate(rows, 1):
+        if not isinstance(row, list) or len(row) <= 36:
+            continue
+        try:
+            match_id = str(row[0])
+            ev = str(row[2] or "")
+            dep = str(row[4] or "")
+            saat = str(row[16] or "")
+            tarih_feed = str(row[35] or tarih_str)
+            dt = datetime.strptime(
+                f"{tarih_feed} {saat}", "%d/%m/%Y %H:%M"
+            ).replace(tzinfo=ISTANBUL)
+        except (ValueError, TypeError, IndexError):
+            continue
 
-    for match in matches:
-        iddaa_code = match.get("iddaaCode")
+        grup = row[36] if isinstance(row[36], list) else []
+        lig_adi = str(grup[3]) if len(grup) > 3 else "Lig"
+        detay = row[15] if len(row) > 15 and isinstance(row[15], dict) else {}
+        skor = str(row[7] or "")
+        ev_gol = dep_gol = None
+        if "-" in skor:
+            try:
+                ev_gol, dep_gol = (int(x) for x in skor.split("-", 1))
+            except (TypeError, ValueError):
+                pass
 
-        # Maçkolik'te İddaa butonu aktif olmayan kayıtları alma.
-        if (
-            iddaa_code is None
-            or iddaa_code is False
-            or (isinstance(iddaa_code, str) and not iddaa_code.strip())
+        ht_ev = sayi_degeri(detay.get("h1"))
+        ht_dep = sayi_degeri(detay.get("h2"))
+        kod = row[5] if len(row) > 5 else None
+        durum_yazi = str(row[6] or "") if len(row) > 6 else ""
+        tamamlandi = kod in (4, 13) or durum_yazi == "MS"
+
+        iddaa_kodu = row[14] if len(row) > 14 else None
+        iddaa_aktif = (
+            len(row) > 23 and row[23] == 1
+            and iddaa_kodu not in (None, 0, "0", "")
+        )
+
+        result = None
+        if tamamlandi and iddaa_aktif and None not in (
+            ht_ev, ht_dep, ev_gol, dep_gol
         ):
-            continue
-
-        match_id = str(
-            match.get("id")
-            or match.get("matchId")
-            or ""
-        )
-
-        if not match_id:
-            continue
-
-        match_name = (
-            match.get("matchName")
-            or match.get("name")
-            or "Bilinmeyen maç"
-        )
-
-        mst = match.get("mstUtc") or match.get("date")
-        dt = tarih_saat_cevir(mst)
-
-        if dt is None:
-            continue
-
-        competition_id = str(
-            match.get("competitionId") or ""
-        )
-
-        league_name = (
-            lig_isimleri.get(competition_id)
-            or match.get("competitionName")
-            or match.get("leagueName")
-            or "Lig"
-        )
+            if ht_dep > ht_ev and ev_gol > dep_gol:
+                result = "2/1"
+            elif ht_ev > ht_dep and dep_gol > ev_gol:
+                result = "1/2"
 
         maclar.append({
             "id": match_id,
-            "name": match_name,
-            "league": league_name,
+            "name": f"{ev} - {dep}",
+            "league": lig_adi,
             "time": dt.strftime("%H:%M"),
             "date": dt.strftime("%d.%m"),
             "datetime": dt,
-            "iddaa": iddaa_code,
-            "order": sayi_degeri(match.get("sortOrder")),
-            "result": mac_sonucu(match),
-            "state": match.get("state")
+            "iddaa": iddaa_kodu if iddaa_aktif else None,
+            # API dizisindeki sıra, Maçkolik uygulamasının maç sırasıdır.
+            "order": app_sira,
+            "result": result,
+            "state": "finished" if tamamlandi else str(kod)
         })
 
-    return len(matches), maclar
+    return len(rows), maclar
 
 
 def siralamalari_olustur(maclar):

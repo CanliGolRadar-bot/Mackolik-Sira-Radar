@@ -236,7 +236,7 @@ def maclari_getir(tarih):
             "state": "finished" if tamamlandi else str(durum_kodu)
         })
 
-    return len(rows), iddaa_total, maclar
+    return len(rows), maclar
 
 
 def siralamalari_olustur(maclar):
@@ -280,7 +280,8 @@ def gunluk_sira_haritasi(liste):
 def mackolik_listeleri():
     now = datetime.now(ISTANBUL)
 
-    toplam, iddaa_total, maclar = maclari_getir(now.date())
+    toplam, maclar = maclari_getir(now.date())
+    iddaa_total = sum(1 for match in maclar if match.get("iddaa") is not None)
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
 

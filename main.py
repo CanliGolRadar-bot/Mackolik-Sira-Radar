@@ -361,6 +361,206 @@ async def mesaj_gonder(update, lines):
         mesaj = mesaj[kesme:].lstrip()
 
 
+# İddaa.com maç önü oran servisi
+IDDAA_SPORTSBOOK_URL = "https://sportsbookv2.iddaa.com/sportsbook"
+IDDAA_HEADERS = {
+    "User-Agent": "Mozilla/5.0",
+    "Referer": "https://www.iddaa.com/",
+    "Accept": "application/json, text/plain, */*"
+}
+
+
+def iddaa_json_get(url, params=None):
+    response = requests.get(
+        url, params=params, headers=IDDAA_HEADERS, timeout=25
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict) or not payload.get("isSuccess"):
+        raise ValueError("İddaa.com geçerli veri döndürmedi.")
+    return payload
+
+
+def oran_float(value):
+    try:
+        return round(float(str(value).replace(",", ".")), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def iddaa_market_adi(market):
+    for key in ("n", "name", "mn", "marketName", "title", "description"):
+        value = market.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return ""
+
+
+def iddaa_cs_oranlari(markets):
+    """
+    KG Yok: t=2, st=89, seçenek=Yok.
+    Çifte Şans: yalnızca ÇŞ 1-X (ÇŞ1) ve ÇŞ X-2 (ÇŞ2).
+    Market adı açıkça Çifte Şans olarak tanınmadan seçenek eşleştirilmez.
+    """
+    kg_yok = None
+    cs1 = None
+    cs2 = None
+
+    for market in markets or []:
+        if not isinstance(market, dict):
+            continue
+
+        market_type = market.get("t")
+        sub_type = market.get("st")
+        market_name = iddaa_market_adi(market)
+
+        if market_type == 2 and sub_type == 89:
+            for option in market.get("o", []):
+                if str(option.get("n", "")).strip().lower() in ("yok", "hayır", "hayir"):
+                    kg_yok = oran_float(option.get("odd"))
+
+        is_double_chance = (
+            "çifte şans" in market_name
+            or "cifte sans" in market_name
+            or "double chance" in market_name
+        )
+        if not is_double_chance:
+            continue
+
+        for option in market.get("o", []):
+            name = str(option.get("n", "")).strip().lower()
+            compact = (
+                name.replace(" ", "")
+                .replace("-", "")
+                .replace("/", "")
+                .replace("_", "")
+            )
+            odd = oran_float(option.get("odd"))
+            if odd is None:
+                continue
+
+            if compact in ("1x", "1x", "10", "1beraberlik", "1vex"):
+                cs1 = odd
+            elif compact in ("x2", "02", "x2", "xve2", "beraberlik2"):
+                cs2 = odd
+
+    return kg_yok, cs1, cs2
+
+
+async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """KG Yok ile ÇŞ1 veya ÇŞ2 oranı arasındaki 0.02 eşleşmesini bulur."""
+    await update.message.reply_text("🔎 İDDAA.COM oranları taranıyor...")
+
+    try:
+        payload = await asyncio.to_thread(
+            iddaa_json_get,
+            f"{IDDAA_SPORTSBOOK_URL}/events",
+            {"st": 1, "type": 0, "version": 0}
+        )
+        events = (payload.get("data") or {}).get("events") or []
+        now_ts = datetime.now(ISTANBUL).timestamp()
+
+        # Başlamış maçları ve başlangıç zamanı bulunmayan kayıtları ele.
+        events = [
+            event for event in events
+            if isinstance(event, dict)
+            and not event.get("il")
+            and isinstance(event.get("d"), (int, float))
+            and event["d"] > now_ts
+        ]
+
+        def event_detail(event):
+            try:
+                detail = iddaa_json_get(
+                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
+                )
+                markets = (detail.get("data") or {}).get("m")
+                if markets is None:
+                    markets = event.get("m") or []
+                kg, c1, c2 = iddaa_cs_oranlari(markets)
+                return event, kg, c1, c2, None
+            except Exception as error:
+                return event, None, None, None, str(error)
+
+        # İstek sayısını ve eşzamanlı yükü sınırlı tut.
+        from concurrent.futures import ThreadPoolExecutor
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = await loop.run_in_executor(
+                pool,
+                lambda: list(pool.map(event_detail, events))
+            )
+
+        bulunanlar = []
+        for event, kg, c1, c2, error in results:
+            if error or kg is None or kg < 1.80:
+                continue
+
+            uygun = []
+            for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2)):
+                if value is None or value < 1.80:
+                    continue
+                fark = abs(kg - value)
+                if fark <= 0.0200001:
+                    uygun.append((label, value, fark))
+
+            if not uygun:
+                continue
+
+            # Aynı maçta iki seçenek de uyarsa ikisini de göster.
+            event_time = datetime.fromtimestamp(
+                event["d"], tz=ZoneInfo("UTC")
+            ).astimezone(ISTANBUL)
+            for label, value, fark in uygun:
+                bulunanlar.append({
+                    "home": event.get("hn") or "Ev sahibi",
+                    "away": event.get("an") or "Deplasman",
+                    "league": event.get("cn") or "",
+                    "time": event_time,
+                    "kg": kg,
+                    "cs_label": label,
+                    "cs": value,
+                    "diff": fark
+                })
+
+        if not bulunanlar:
+            await update.message.reply_text(
+                "🔎 /CS SONUCU\n\n"
+                "İddaa.com'da koşullara uyan maç bulunamadı. "
+                "Yalnızca KG Yok ve ÇŞ1/ÇŞ2 oranları 1.80 ve üzeri "
+                "olan, aralarındaki farkı 0.02 veya daha az olan "
+                "maçlar listelenir."
+            )
+            return
+
+        bulunanlar.sort(key=lambda item: item["time"])
+        lines = [
+            "🎯 İDDAA.COM /CS RADAR",
+            f"Eşleşme: {len(bulunanlar)}",
+            "Filtre: 1.80+ | oran farkı ≤ 0.02",
+            ""
+        ]
+        for no, item in enumerate(bulunanlar, 1):
+            lines.append(
+                f"{no}. 🏟 {item['home']} - {item['away']}\n"
+                f"🏆 {item['league']}\n"
+                f"📅 {item['time'].strftime('%d.%m.%Y')} "
+                f"🕒 {item['time'].strftime('%H:%M')}\n"
+                f"KG Yok: {item['kg']:.2f}\n"
+                f"{item['cs_label']}: {item['cs']:.2f}\n"
+                f"Fark: {item['diff']:.2f}"
+            )
+
+        await mesaj_gonder(update, lines)
+
+    except Exception as error:
+        logging.exception("İddaa.com /cs oran taraması başarısız")
+        await update.message.reply_text(
+            "❌ İDDAA.COM ORAN HATASI\n\n"
+            f"{str(error)[:1200]}"
+        )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     bildirim_db_hazirla()
@@ -386,7 +586,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/6 - 2'li (/2li)\n"
         "/7 - 3'lük (/3luk)\n"
         "/8 - Dün (/dun)\n"
-        "/zraporu - 2/1 ve 1/2 sıra numaraları"
+        "/zraporu - 2/1 ve 1/2 sıra numaraları\n"
+        "/cs - KG Yok / ÇŞ1 / ÇŞ2 oran eşleşmesi"
     )
 
 
@@ -1310,6 +1511,7 @@ def main():
     application.add_handler(CommandHandler("lig", lig))
     application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
+    application.add_handler(CommandHandler("cs", cs))
 
     # Sayısal komut kısayolları; mevcut metin komutları korunur.
     application.add_handler(CommandHandler("1", eslesme))

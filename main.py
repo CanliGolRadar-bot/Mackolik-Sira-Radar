@@ -208,11 +208,13 @@ def maclari_getir(tarih):
             iddaa_kodu not in (None, 0, "0", "")
         )
 
-        # Uygulamadaki sıra, günlük futbol maç akışındaki tüm
-        # futbol kayıtları üzerinden hesaplanır. İddaa pasif kayıtlar
-        # sıra numarasını etkiler; ancak aday sonucu olarak gösterilmez.
+        # Adaylar ve sıralama yalnızca İddaa butonu aktif futbol
+        # maçları üzerinden oluşturulur.
+        if not iddaa_aktif:
+            continue
+
         result = None
-        if iddaa_aktif and tamamlandi and None not in (
+        if tamamlandi and None not in (
             ht_ev, ht_dep, ft_ev, ft_dep
         ):
             if ht_dep > ht_ev and ft_ev > ft_dep:

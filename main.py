@@ -7,7 +7,8 @@ import asyncio
 import hashlib
 from contextlib import contextmanager
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time as dt_time
+import json
 from zoneinfo import ZoneInfo
 
 from telegram import Update
@@ -137,7 +138,7 @@ def mac_sonucu(match):
     return None
 
 
-def maclari_getir(tarih):
+def mackolik_verisini_cek(tarih):
     # Maçkolik uygulamasının kullandığı livedata akışı.
     tarih_str = tarih.strftime("%d/%m/%Y")
     # Mackolik web canlı sonuçlar sayfası bugünün listesini group=0
@@ -243,6 +244,102 @@ def maclari_getir(tarih):
 
     return len(rows), maclar
 
+
+def snapshot_db_hazirla():
+    with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS mackolik_snapshot (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                anchor_date TEXT NOT NULL,
+                total INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                fetched_at TEXT NOT NULL
+            )
+        """)
+
+
+def mackolik_snapshot_oku():
+    snapshot_db_hazirla()
+    with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+        row = conn.execute(
+            "SELECT anchor_date, total, payload FROM mackolik_snapshot WHERE id = 1"
+        ).fetchone()
+
+    if not row:
+        return None
+
+    anchor_date, total, payload = row
+    maclar = json.loads(payload)
+    for match in maclar:
+        value = match.get("datetime")
+        match["datetime"] = (
+            datetime.fromisoformat(value) if value else None
+        )
+    return datetime.strptime(anchor_date, "%Y-%m-%d").date(), total, maclar
+
+
+def mackolik_snapshot_kaydet(tarih, total, maclar):
+    snapshot_db_hazirla()
+    kayitlar = []
+    for match in maclar:
+        item = dict(match)
+        item["datetime"] = (
+            item["datetime"].isoformat()
+            if item.get("datetime") else None
+        )
+        kayitlar.append(item)
+
+    with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
+        # Tek aktif kayıt tutulur: cuma salıyı, salı cumayı tamamen değiştirir.
+        conn.execute("DELETE FROM mackolik_snapshot")
+        conn.execute(
+            """
+            INSERT INTO mackolik_snapshot
+            (id, anchor_date, total, payload, fetched_at)
+            VALUES (1, ?, ?, ?, ?)
+            """,
+            (
+                tarih.isoformat(),
+                total,
+                json.dumps(kayitlar, ensure_ascii=False),
+                datetime.now(ISTANBUL).isoformat()
+            )
+        )
+
+
+def maclari_getir(tarih):
+    # Komutlardan Maçkolik'e istek atılmaz. Yalnızca sabitlenmiş
+    # Salı/Cuma görüntüsü okunur; başka tarihler için veri çekilmez.
+    snapshot = mackolik_snapshot_oku()
+    if snapshot is None:
+        raise RuntimeError("Henüz Salı/Cuma 00:00 Maçkolik kaydı alınmadı.")
+
+    anchor_date, total, maclar = snapshot
+    if tarih != anchor_date:
+        return 0, []
+
+    return total, maclar
+
+
+async def sabit_sira_guncelle(context: ContextTypes.DEFAULT_TYPE):
+    tarih = datetime.now(ISTANBUL).date()
+    mevcut = mackolik_snapshot_oku()
+    if mevcut and mevcut[0] == tarih:
+        logging.info("Maçkolik sabit sırası bugün zaten alındı: %s", tarih)
+        return
+
+    try:
+        total, maclar = await asyncio.to_thread(
+            mackolik_verisini_cek, tarih
+        )
+        mackolik_snapshot_kaydet(tarih, total, maclar)
+        logging.info(
+            "Maçkolik sabit sırası alındı: tarih=%s maç=%s",
+            tarih, len(maclar)
+        )
+    except Exception:
+        logging.exception("Salı/Cuma Maçkolik sabit sırası alınamadı.")
+
 def siralamalari_olustur(maclar):
     lig = sorted(
         maclar,
@@ -284,7 +381,10 @@ def gunluk_sira_haritasi(liste):
 def mackolik_listeleri():
     now = datetime.now(ISTANBUL)
 
-    toplam, maclar = maclari_getir(now.date())
+    snapshot = mackolik_snapshot_oku()
+    if snapshot is None:
+        raise RuntimeError("Henüz Salı/Cuma 00:00 Maçkolik kaydı alınmadı.")
+    _, toplam, maclar = snapshot
     iddaa_total = sum(1 for match in maclar if match.get("iddaa") is not None)
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
@@ -1801,6 +1901,15 @@ def bildirim_db_hazirla():
 
     with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS mackolik_snapshot (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                anchor_date TEXT NOT NULL,
+                total INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                fetched_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS subscribers (
                 chat_id INTEGER PRIMARY KEY
             )
@@ -1997,6 +2106,13 @@ async def bildirimleri_tara(application):
 
 async def bildirim_baslat(application):
     bildirim_db_hazirla()
+    # Maçkolik yalnızca salı ve cuma 00:00'da tek kez alınır.
+    application.job_queue.run_daily(
+        sabit_sira_guncelle,
+        time=dt_time(hour=0, minute=0, tzinfo=ISTANBUL),
+        days=(1, 4),
+        name="mackolik_sabit_sira"
+    )
     application.bot_data["bildirim_task"] = asyncio.create_task(
         bildirimleri_tara(application)
     )

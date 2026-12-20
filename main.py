@@ -216,10 +216,15 @@ async def sira_arsiv_zamanlayici(application):
         simdi = datetime.now(ISTANBUL)
         hedef = sonraki_kayit_zamani(simdi)
         await asyncio.sleep(max(1, (hedef - simdi).total_seconds()))
-        try:
-            await asyncio.to_thread(donguyu_kaydet, hedef.date())
-        except Exception:
-            logging.exception("Zamanlanmış sıra arşivi başarısız.")
+
+        # API geçici olarak cevap vermezse aynı arşivi 15 dakikada
+        # bir yeniden dene; haftalık pencereyi kaçırma.
+        while not dongu_kayitli_mi(hedef.date()):
+            try:
+                await asyncio.to_thread(donguyu_kaydet, hedef.date())
+            except Exception:
+                logging.exception("Zamanlanmış sıra arşivi başarısız; 15 dakika sonra tekrar denenecek.")
+                await asyncio.sleep(900)
 
 
 HEADERS = {

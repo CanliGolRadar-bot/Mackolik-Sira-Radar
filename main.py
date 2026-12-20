@@ -806,7 +806,6 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _, iki_gun_maclar = maclari_getir(iki_gun_once)
         _, dun_maclar = maclari_getir(dun)
         _, bugun_maclar = maclari_getir(bugun)
-
     except Exception as error:
         logging.exception("3 günlük veri hatası")
         await update.message.reply_text(
@@ -814,188 +813,66 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    iki_gun_lig, iki_gun_saat, iki_gun_saat07 = (
-        siralamalari_olustur(iki_gun_maclar)
-    )
-
-    dun_lig, dun_saat, dun_saat07 = (
-        siralamalari_olustur(dun_maclar)
-    )
-
-    bugun_lig, bugun_saat, bugun_saat07 = (
-        siralamalari_olustur(bugun_maclar)
-    )
+    iki_gun_lig, iki_gun_saat, iki_gun_saat07 = siralamalari_olustur(iki_gun_maclar)
+    dun_lig, dun_saat, dun_saat07 = siralamalari_olustur(dun_maclar)
+    bugun_lig, bugun_saat, bugun_saat07 = siralamalari_olustur(bugun_maclar)
 
     gunluk_listeler = {
         "Saat": (iki_gun_saat, dun_saat, bugun_saat),
         "Saat 07": (iki_gun_saat07, dun_saat07, bugun_saat07),
-        "Lig": (iki_gun_lig, dun_lig, bugun_lig)
+        "Lig": (iki_gun_lig, dun_lig, bugun_lig),
     }
 
     bulunanlar = {}
-    diagnostics = {}
 
-    for liste_adi, (
-        iki_gun_liste,
-        dun_liste,
-        bugun_liste
-    ) in gunluk_listeler.items():
-
-        iki_gun_ref = {}
-        dun_ref = {}
-
-        for sira, match in enumerate(iki_gun_liste, 1):
-            if match["result"] in ("2/1", "1/2"):
-                iki_gun_ref[sira] = match
-
-        for sira, match in enumerate(dun_liste, 1):
-            if match["result"] in ("2/1", "1/2"):
-                dun_ref[sira] = match
-
-        aday_sayisi = 0
-        tek_taraf_eslesme = 0
-        tam_eslesme = 0
+    for iki_gun_liste, dun_liste, bugun_liste in gunluk_listeler.values():
+        iki_gun_ref = {
+            sira: match
+            for sira, match in enumerate(iki_gun_liste, 1)
+            if match["result"] in ("2/1", "1/2")
+        }
+        dun_ref = {
+            sira: match
+            for sira, match in enumerate(dun_liste, 1)
+            if match["result"] in ("2/1", "1/2")
+        }
 
         for sira, match in enumerate(bugun_liste, 1):
             if match["datetime"] is None or match["datetime"] <= now:
                 continue
-
-            aday_sayisi += 1
 
             iki_gun_alt = iki_gun_ref.get(sira - 1)
             iki_gun_ust = iki_gun_ref.get(sira + 1)
             dun_alt = dun_ref.get(sira - 1)
             dun_ust = dun_ref.get(sira + 1)
 
-            iki_gun_var = bool(iki_gun_alt or iki_gun_ust)
-            dun_var = bool(dun_alt or dun_ust)
-
-            if iki_gun_var or dun_var:
-                tek_taraf_eslesme += 1
-
-            eslesme = None
-
-            if iki_gun_alt and dun_ust:
-                eslesme = (
-                    sira - 1, iki_gun_alt,
-                    sira + 1, dun_ust
-                )
-
-            elif iki_gun_ust and dun_alt:
-                eslesme = (
-                    sira + 1, iki_gun_ust,
-                    sira - 1, dun_alt
-                )
-
-            if not eslesme:
+            eslesme_var = (
+                (iki_gun_alt and dun_ust)
+                or (iki_gun_ust and dun_alt)
+            )
+            if not eslesme_var:
                 continue
 
-            tam_eslesme += 1
-
-            iki_gun_sira, iki_gun_mac, dun_sira, dun_mac = eslesme
-            match_id = match["id"]
-
-            if match_id not in bulunanlar:
-                bulunanlar[match_id] = {
-                    **match,
-                    "eslesmeler": []
-                }
-
-            bulunanlar[match_id]["eslesmeler"].append(
-                f"{liste_adi}: "
-                f"2 gün önce sıra {iki_gun_sira} "
-                f"{iki_gun_mac['name']} ({iki_gun_mac['result']}) | "
-                f"Dün sıra {dun_sira} "
-                f"{dun_mac['name']} ({dun_mac['result']})"
-            )
-
-        diagnostics[liste_adi] = {
-            "iki_gun_sira": len(iki_gun_ref),
-            "dun_sira": len(dun_ref),
-            "bugun_aday": aday_sayisi,
-            "tek_taraf": tek_taraf_eslesme,
-            "tam": tam_eslesme,
-            "iki_gun_konumlar": iki_gun_ref,
-            "dun_konumlar": dun_ref
-        }
+            bulunanlar[match["id"]] = match
 
     if not bulunanlar:
-        lines = [
-            "🔍 3 GÜNLÜK TARAMA TEŞHİSİ",
-            "Bugün tam boşluğu dolduran maç bulunamadı.",
-            "",
-            f"2 gün önce ({iki_gun_once.strftime('%d.%m')}): {len(iki_gun_maclar)} iddaa maçı",
-            f"Dün ({dun.strftime('%d.%m')}): {len(dun_maclar)} iddaa maçı",
-            f"Bugün ({bugun.strftime('%d.%m')}): {len(bugun_maclar)} iddaa maçı",
-            ""
-        ]
-
-        for liste_adi, bilgi in diagnostics.items():
-            iki_gun_detay = [
-                f"{sira}:{mac['result']}"
-                for sira, mac in bilgi["iki_gun_konumlar"].items()
-            ]
-
-            dun_detay = [
-                f"{sira}:{mac['result']}"
-                for sira, mac in bilgi["dun_konumlar"].items()
-            ]
-
-            lines.append(
-                f"📊 {liste_adi}\n"
-                f"2 gün önce 2/1-1/2: {bilgi['iki_gun_sira']}\n"
-                f"Sıralar: {', '.join(iki_gun_detay[:30]) or 'Yok'}\n"
-                f"Dün 2/1-1/2: {bilgi['dun_sira']}\n"
-                f"Sıralar: {', '.join(dun_detay[:30]) or 'Yok'}\n"
-                f"Bugün başlamamış aday: {bilgi['bugun_aday']}\n"
-                f"En az bir tarafı eşleşen aday: {bilgi['tek_taraf']}\n"
-                f"Tam eşleşme: {bilgi['tam']}"
-            )
-
-        await mesaj_gonder(update, lines)
+        await update.message.reply_text("🔎 3'LÜK RADAR: YOK")
         return
-
-    bugun_lig_sira = {
-        m["id"]: i for i, m in enumerate(bugun_lig, 1)
-    }
-
-    bugun_saat_sira = {
-        m["id"]: i for i, m in enumerate(bugun_saat, 1)
-    }
-
-    bugun_saat07_sira = {
-        m["id"]: i for i, m in enumerate(bugun_saat07, 1)
-    }
 
     sirali = sorted(
         bulunanlar.values(),
-        key=lambda x: x["datetime"]
+        key=lambda match: match["datetime"]
     )
 
-    lines = [
-        "🔎 3LÜK RADAR",
-        f"Bugün bulunan maç: {len(sirali)}",
-        f"Tarama: {iki_gun_once.strftime('%d.%m')} - "
-        f"{dun.strftime('%d.%m')} - "
-        f"{bugun.strftime('%d.%m')}",
-        ""
-    ]
+    lines = [f"🔎 3'LÜK RADAR: VAR ({len(sirali)})", ""]
 
     for match in sirali:
-        match_id = match["id"]
-
         lines.append(
             f"🏟 {match['name']}\n"
-            f"📅 {match['date']}  🕒 {match['time']}\n"
-            f"⏱ Saat sırası: {bugun_saat_sira.get(match_id, '-')}\n"
-            f"🕖 Saat 07 sırası: {bugun_saat07_sira.get(match_id, '-')}\n"
-            f"🏆 Lig sırası: {bugun_lig_sira.get(match_id, '-')}\n"
-            f"🔗 Eşleşmeler:\n"
-            f"{chr(10).join(match['eslesmeler'])}"
+            f"📅 {match['date']}  🕒 {match['time']}"
         )
 
     await mesaj_gonder(update, lines)
-
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)

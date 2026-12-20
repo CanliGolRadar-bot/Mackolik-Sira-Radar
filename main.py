@@ -916,7 +916,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 for sira, match in enumerate(ters_saat, 1)
             }
 
-            def siralari_yaz(harita):
+            def siralar_yaz(harita):
                 degerler = sorted(
                     harita[match["id"]]
                     for match in sonuc_maclari

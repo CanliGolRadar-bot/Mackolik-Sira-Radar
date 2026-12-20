@@ -1499,7 +1499,13 @@ async def ters_saat_lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bulunanlar = []
 
     for ters_mac, lig_mac in zip(reversed(saat), lig_listesi):
-        if ters_mac["id"] == lig_mac["id"]:
+        # Yalnızca henüz başlamamış maçlar aday olabilir.
+        # Tamamlanmış/başlamış maçlar ters sıra eşleşmesi olarak gösterilmez.
+        if (
+            ters_mac["id"] == lig_mac["id"]
+            and ters_mac["datetime"] is not None
+            and ters_mac["datetime"] > now
+        ):
             bulunanlar.append(ters_mac["name"])
 
     if not bulunanlar:
@@ -2011,6 +2017,7 @@ def main():
     # Sayısal komut kısayolları; mevcut metin komutları korunur.
     application.add_handler(CommandHandler("1", eslesme))
     application.add_handler(CommandHandler("2", lig))
+    application.add_handler(CommandHandler("4", ters_saat_lig))
 
     application.run_polling(drop_pending_updates=True)
 

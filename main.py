@@ -64,8 +64,7 @@ def tarih_saat_cevir(value):
 def kayitlari_listeye_cevir(veri):
     """
     Maçkolik bazen liste, bazen sözlük döndürebiliyor.
-    Sözlükteki anahtarları kayıt olarak kullanmak yerine
-    sözlük değerlerini güvenli şekilde listeye çevirir.
+    Sözlükteki değerleri güvenli şekilde listeye çevirir.
     """
     if isinstance(veri, list):
         return [
@@ -229,8 +228,6 @@ def maclari_getir(tarih):
             "state": match.get("state")
         })
 
-    # İlk değer API'den gelen toplam kayıt,
-    # ikinci değer iddaa kodlu maç sayısıdır.
     return len(matches), maclar
 
 
@@ -371,6 +368,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/eslesme - Üç sıralamadan ikisi eşleşen maçlar\n"
         "/3luk - Son üç günün sıralama boşlukları\n"
         "/2li - Çapraz sıra eşleşmeleri\n"
+        "/lig - Saat ve Saat 07 çapraz 2 sıra farkı\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları"
     )
 
@@ -681,6 +679,122 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
+async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    result = await verileri_al(update)
+
+    if result is None:
+        return
+
+    total, iddaa_total, lig_listesi, saat, saat07, adaylar, now = result
+
+    # Saat ve Saat 07 listelerindeki sıra numaraları.
+    saat_sirali = {
+        i: match for i, match in enumerate(saat, 1)
+    }
+
+    saat07_sirali = {
+        i: match for i, match in enumerate(saat07, 1)
+    }
+
+    # Lig sırasındaki başlamamış maçlar.
+    bulunanlar = {}
+
+    for saat_no, saat_mac in saat_sirali.items():
+
+        if saat_mac["result"] not in ("2/1", "1/2"):
+            continue
+
+        for saat07_no, saat07_mac in saat07_sirali.items():
+
+            # Aynı maç iki kaynak olarak kullanılamaz.
+            if saat_mac["id"] == saat07_mac["id"]:
+                continue
+
+            if saat07_mac["result"] not in ("2/1", "1/2"):
+                continue
+
+            # İki kaynak maç arasında tam 2 sıra farkı olmalı.
+            if abs(saat_no - saat07_no) != 2:
+                continue
+
+            # Aradaki sıra numarası hedef Lig sırasıdır.
+            hedef_lig_sira = min(saat_no, saat07_no) + 1
+
+            if hedef_lig_sira < 1 or hedef_lig_sira > len(lig_listesi):
+                continue
+
+            hedef_mac = lig_listesi[hedef_lig_sira - 1]
+
+            # Hedef maç başlamamış olmalı.
+            if (
+                hedef_mac["datetime"] is None
+                or hedef_mac["datetime"] <= now
+            ):
+                continue
+
+            hedef_id = hedef_mac["id"]
+
+            if hedef_id not in bulunanlar:
+                bulunanlar[hedef_id] = {
+                    **hedef_mac,
+                    "lig_sira": hedef_lig_sira,
+                    "eslesmeler": []
+                }
+
+            bulunanlar[hedef_id]["eslesmeler"].append({
+                "saat_no": saat_no,
+                "saat_mac": saat_mac,
+                "saat07_no": saat07_no,
+                "saat07_mac": saat07_mac
+            })
+
+    if not bulunanlar:
+        await update.message.reply_text(
+            "🔍 LİG RADAR\n\n"
+            "Saat ve Saat 07 sıralarında tam 2 sıra farkla "
+            "eşleşen iki 2/1 veya 1/2 maç bulunamadı."
+        )
+        return
+
+    sirali = sorted(
+        bulunanlar.values(),
+        key=lambda x: x["datetime"]
+    )
+
+    lines = [
+        "🔎 LİG SIRA RADAR",
+        f"Bulunan başlamamış maç: {len(sirali)}",
+        "",
+    ]
+
+    for match in sirali:
+        lines.append(
+            f"🏟 ADAY MAÇ\n"
+            f"🏟 {match['name']}\n"
+            f"🏆 Lig: {match['league']}\n"
+            f"📅 {match['date']}  🕒 {match['time']}\n"
+            f"🏆 Hedef Lig sırası: {match['lig_sira']}"
+        )
+
+        for eslesme in match["eslesmeler"]:
+            a = eslesme["saat_mac"]
+            b = eslesme["saat07_mac"]
+
+            lines.append(
+                "\n🔗 KAYNAK EŞLEŞMESİ\n"
+                f"⏱ Saat {eslesme['saat_no']}: "
+                f"{a['name']} ({a['result']})\n"
+                f"🕖 Saat 07 {eslesme['saat07_no']}: "
+                f"{b['name']} ({b['result']})\n"
+                f"✅ Sıra farkı: 2\n"
+                f"🎯 Hedef Lig sırası: {match['lig_sira']}"
+            )
+
+        lines.append("")
+
+    await mesaj_gonder(update, lines)
+
+
 async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
 
@@ -721,7 +835,12 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bulunanlar = {}
     diagnostics = {}
 
-    for liste_adi, (iki_gun_liste, dun_liste, bugun_liste) in gunluk_listeler.items():
+    for liste_adi, (
+        iki_gun_liste,
+        dun_liste,
+        bugun_liste
+    ) in gunluk_listeler.items():
+
         iki_gun_ref = {}
         dun_ref = {}
 
@@ -772,6 +891,7 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 continue
 
             tam_eslesme += 1
+
             iki_gun_sira, iki_gun_mac, dun_sira, dun_mac = eslesme
             match_id = match["id"]
 
@@ -783,9 +903,10 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             bulunanlar[match_id]["eslesmeler"].append(
                 f"{liste_adi}: "
-                f"2 gün önce {iki_gun_sira} ({iki_gun_mac['result']}) + "
-                f"Dün {dun_sira} ({dun_mac['result']}) "
-                f"→ Bugün {sira}"
+                f"2 gün önce sıra {iki_gun_sira} "
+                f"{iki_gun_mac['name']} ({iki_gun_mac['result']}) | "
+                f"Dün sıra {dun_sira} "
+                f"{dun_mac['name']} ({dun_mac['result']})"
             )
 
         diagnostics[liste_adi] = {
@@ -944,6 +1065,7 @@ def main():
     application.add_handler(CommandHandler("eslesme", eslesme))
     application.add_handler(CommandHandler("2li", ikili))
     application.add_handler(CommandHandler("3luk", uc_luk))
+    application.add_handler(CommandHandler("lig", lig))
     application.add_handler(CommandHandler("zraporu", zraporu))
 
     logging.info("MACKOLİK SIRA RADAR başlatılıyor.")
@@ -953,3 +1075,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
+
+**Önemli:** Kodu burada birleştirdim ancak Railway üzerinde çalıştırıp canlı API verisiyle test etmiş değilim. Kaydedip dağıttıktan sonra önce `/test`, ardından `/lig` komutunu dene.

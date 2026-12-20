@@ -929,7 +929,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
                 f"📋 Lig: {siralar_yaz(lig_sira)}",
                 f"⏰ Saat: {siralar_yaz(saat_sira)}",
-                f"🌅 07:00+: {siralar_yaz(saat07_sira)}",
+                f"🌞 Gündüz: {siralar_yaz(saat07_sira)}",
                 f"🔄 Ters Saat: {siralar_yaz(ters_saat_sira)}",
                 ""
             ])

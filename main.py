@@ -811,6 +811,100 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
+async def dunluk(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Dünkü 2/1-1/2 Lig sıralarında 2 fark olan çiftlerin
+    arasındaki bugünkü Lig sırasındaki başlamamış maçı bulur."""
+    now = datetime.now(ISTANBUL)
+    dun = now.date() - timedelta(days=1)
+    bugun = now.date()
+
+    try:
+        _, dun_maclar = maclari_getir(dun)
+        _, bugun_maclar = maclari_getir(bugun)
+    except Exception as error:
+        logging.exception("Dünlük radar veri hatası")
+        await update.message.reply_text(
+            f"❌ DÜNLÜK RADAR VERİ HATASI\\n\\n{str(error)[:1500]}"
+        )
+        return
+
+    dun_lig, _, _ = siralamalari_olustur(dun_maclar)
+    bugun_lig, _, _ = siralamalari_olustur(bugun_maclar)
+
+    dun_sonuclar = [
+        (i, match)
+        for i, match in enumerate(dun_lig, 1)
+        if match["result"] in ("2/1", "1/2")
+    ]
+
+    bulunanlar = {}
+
+    for i, (sira_a, mac_a) in enumerate(dun_sonuclar):
+        for sira_b, mac_b in dun_sonuclar[i + 1:]:
+            if sira_b - sira_a != 2:
+                continue
+
+            hedef_sira = sira_a + 1
+            if hedef_sira > len(bugun_lig):
+                continue
+
+            hedef = bugun_lig[hedef_sira - 1]
+            if hedef["datetime"] is None or hedef["datetime"] <= now:
+                continue
+
+            hedef_id = hedef["id"]
+            if hedef_id not in bulunanlar:
+                bulunanlar[hedef_id] = {
+                    **hedef,
+                    "lig_sira": hedef_sira,
+                    "eslesmeler": []
+                }
+
+            bulunanlar[hedef_id]["eslesmeler"].append(
+                (sira_a, mac_a, sira_b, mac_b)
+            )
+
+    if not bulunanlar:
+        await update.message.reply_text(
+            "🔎 DÜNLÜK LİG RADAR\\n\\n"
+            "Dünkü 2/1-1/2 Lig sıralarında 2 fark bulunup "
+            "arasındaki bugünkü sırada başlamamış maç yok."
+        )
+        return
+
+    sirali = sorted(
+        bulunanlar.values(),
+        key=lambda match: match["datetime"]
+    )
+
+    lines = [
+        "🔎 DÜNLÜK LİG RADAR",
+        f"Bulunan başlamamış maç: {len(sirali)}",
+        ""
+    ]
+
+    for hedef in sirali:
+        lines.append(
+            f"🎯 BUGÜNKÜ ADAY\\n"
+            f"🏟 {hedef['name']}\\n"
+            f"🏆 Lig: {hedef['league']}\\n"
+            f"📅 {hedef['date']}  🕒 {hedef['time']}\\n"
+            f"🏆 Bugünkü Lig sırası: {hedef['lig_sira']}"
+        )
+
+        for sira_a, mac_a, sira_b, mac_b in hedef["eslesmeler"]:
+            lines.append(
+                "\\n🔗 DÜNKÜ KAYNAK ÇİFTİ\\n"
+                f"🏟 {sira_a}. sıra: {mac_a['name']} ({mac_a['result']})\\n"
+                f"🏟 {sira_b}. sıra: {mac_b['name']} ({mac_b['result']})\\n"
+                f"✅ Sıra farkı: 2 → Aradaki sıra: {hedef['lig_sira']}"
+            )
+
+        lines.append("")
+
+    await mesaj_gonder(update, lines)
+
+
 async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
 
@@ -1043,7 +1137,7 @@ async def bildirimleri_tara(application):
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
-        ("zraporu", zraporu),
+        ("zraporu", zraporu),\n        ("dunluk", dunluk),
     ]
 
     while True:
@@ -1170,7 +1264,7 @@ def main():
     application.add_handler(CommandHandler("eslesme", eslesme))
     application.add_handler(CommandHandler("2li", ikili))
     application.add_handler(CommandHandler("3luk", uc_luk))
-    application.add_handler(CommandHandler("lig", lig))
+    application.add_handler(CommandHandler("lig", lig))\n    application.add_handler(CommandHandler("dunluk", dunluk))
     application.add_handler(CommandHandler("zraporu", zraporu))
 
     logging.info("MACKOLİK SIRA RADAR başlatılıyor.")

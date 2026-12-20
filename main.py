@@ -208,8 +208,13 @@ def maclari_getir(tarih):
             iddaa_kodu not in (None, 0, "0", "")
         )
 
+        # Maçkolik uygulamasındaki maç sırası, İddaa butonu aktif
+        # futbol maçları üzerinden oluşur. Pasif kayıtları sıralamaya katma.
+        if not iddaa_aktif:
+            continue
+
         result = None
-        if tamamlandi and iddaa_aktif and None not in (
+        if tamamlandi and None not in (
             ht_ev, ht_dep, ft_ev, ft_dep
         ):
             if ht_dep > ht_ev and ft_ev > ft_dep:

@@ -426,6 +426,9 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ters_saat_sira = {
         m["id"]: i for i, m in enumerate(reversed(saat), 1)
     }
+    ters_lig_sira = {
+        m["id"]: i for i, m in enumerate(reversed(lig), 1)
+    }
 
     if not maclar:
         await update.message.reply_text(
@@ -447,7 +450,8 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"⏱ Saat sırası: {match['saat_sira']}\n"
             f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
             f"🔄 Ters Saat sırası: {ters_saat_sira.get(match['id'], '-')}\n"
-            f"🏆 Lig sırası: {match['lig_sira']}"
+            f"🏆 Lig sırası: {match['lig_sira']}\\n"
+            f"🔁 Ters Lig sırası: {ters_lig_sira.get(match['id'], '-')}"
         )
 
     await mesaj_gonder(update, lines)
@@ -1005,7 +1009,8 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             haritalar = {
                 "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)}
+                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)},
+                "ters_lig": {m["id"]: i for i, m in enumerate(reversed(lig), 1)}
             }
             ters_saat_sira = {
                 m["id"]: i
@@ -1018,6 +1023,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
 
             lig_sira = haritalar["lig"]
+            ters_lig_sira = haritalar["ters_lig"]
             saat_sira = haritalar["saat"]
             saat07_sira = haritalar["saat07"]
 
@@ -1033,6 +1039,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
                 f"📋 Lig: {siralar_yaz(lig_sira)}",
+                f"🔁 Ters Lig: {siralar_yaz(ters_lig_sira)}",
                 f"⏰ Saat: {siralar_yaz(saat_sira)}",
                 f"🌞 Gündüz: {siralar_yaz(saat07_sira)}",
                 f"🔄 Ters Saat: {siralar_yaz(ters_saat_sira)}",

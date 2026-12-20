@@ -1128,7 +1128,19 @@ async def bildirimleri_tara(application):
 
 async def bildirim_baslat(application):
     bildirim_db_hazirla()
-    application.create_task(bildirimleri_tara(application))
+    application.bot_data["bildirim_task"] = asyncio.create_task(
+        bildirimleri_tara(application)
+    )
+
+
+async def bildirim_durdur(application):
+    task = application.bot_data.get("bildirim_task")
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 
@@ -1142,6 +1154,7 @@ def main():
         Application.builder()
         .token(TOKEN)
         .post_init(bildirim_baslat)
+        .post_shutdown(bildirim_durdur)
         .build()
     )
 

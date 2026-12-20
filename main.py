@@ -140,15 +140,20 @@ def mac_sonucu(match):
 def maclari_getir(tarih):
     # Maçkolik uygulamasının kullandığı livedata akışı.
     tarih_str = tarih.strftime("%d/%m/%Y")
+    # Mackolik web canlı sonuçlar sayfası bugünün listesini group=0
+    # akışından alır; geçmiş günlerde tarih parametresi kullanılır.
+    bugun = datetime.now(ISTANBUL).date()
+    params = {"group": 0} if tarih == bugun else {"date": tarih_str}
+
     response = requests.get(
         MACKOLIK_URL,
-        params={"date": tarih_str},
+        params=params,
         impersonate="chrome120",
         headers={
             "User-Agent": "Mozilla/5.0",
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-            "Referer": "https://arsiv.mackolik.com/"
+            "Referer": "https://www.mackolik.com/index.php/canli-sonuclar"
         },
         timeout=30
     )

@@ -1022,10 +1022,9 @@ def bildirim_eslesme_anahtari(command, parca):
             kimlik_satirlari.append(satir)
 
     if command == "zraporu":
-        kimlik_satirlari = [
-            satir for satir in parca.splitlines()
-            if satir.startswith("📅")
-        ]
+        # Z raporu maç isimlerini içermediğinden, aynı günün sıra özeti
+        # değiştiğinde yeni rapor sürümü bildirilir.
+        kimlik_satirlari = parca.splitlines()
 
     kimlik = "\n".join(kimlik_satirlari) or parca
     return hashlib.sha256(kimlik.encode("utf-8")).hexdigest()

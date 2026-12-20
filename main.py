@@ -1036,26 +1036,21 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             lig, saat, saat07 = siralamalari_olustur(maclar)
 
-            haritalar = {
+            duz_haritalar = {
                 "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)},
-                "ters_lig": {m["id"]: i for i, m in enumerate(reversed(lig), 1)}
+                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)}
             }
-            ters_saat_sira = {
-                m["id"]: i
-                for i, m in enumerate(reversed(saat), 1)
+            ters_haritalar = {
+                "lig": {m["id"]: i for i, m in enumerate(reversed(lig), 1)},
+                "saat": {m["id"]: i for i, m in enumerate(reversed(saat), 1)},
+                "saat07": {m["id"]: i for i, m in enumerate(reversed(saat07), 1)}
             }
 
             sonuc_maclari = [
                 match for match in maclar
                 if match["result"] in ("2/1", "1/2")
             ]
-
-            lig_sira = haritalar["lig"]
-            ters_lig_sira = haritalar["ters_lig"]
-            saat_sira = haritalar["saat"]
-            saat07_sira = haritalar["saat07"]
 
             def siralar_yaz(harita):
                 degerler = sorted(
@@ -1067,12 +1062,15 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
-                f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                f"📋 Lig: {siralar_yaz(lig_sira)}",
-                f"⏰ Saat: {siralar_yaz(saat_sira)}",
-                f"🌞 Gündüz: {siralar_yaz(saat07_sira)}",
-                f"🔄 Ters Saat: {siralar_yaz(ters_saat_sira)}",
-                f"🔁 Ters Lig: {siralar_yaz(ters_lig_sira)}",
+                f"🟢 DÜZ [Toplam Maç: {len(sonuc_maclari)}]",
+                f"📋 Lig: {siralar_yaz(duz_haritalar['lig'])}",
+                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'])}",
+                f"🌅 07:00+: {siralar_yaz(duz_haritalar['saat07'])}",
+                "",
+                f"🔴 TERS [Toplam Maç: {len(sonuc_maclari)}]",
+                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'])}",
+                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'])}",
+                f"🌅 07:00+: {siralar_yaz(ters_haritalar['saat07'])}",
                 ""
             ])
 
@@ -1130,13 +1128,26 @@ def bildirim_parcalari(command, texts):
     parcalar = [p.strip() for p in tam_metin.split("\n\n") if p.strip()]
 
     if command == "zraporu":
-        # Z raporunda yalnızca gün içinde 2/1 veya 1/2 sonucu
-        # bulunan günlerin rapor satırları bildirilir.
-        return [
-            p for p in parcalar[1:]
-            if "2/1 - 1/2 Toplam:" in p
-            and "2/1 - 1/2 Toplam: 0" not in p
-        ]
+        # Her günün DÜZ ve TERS bölümlerini tek bildirimde tut.
+        gun_bloklari = []
+        aktif_blok = []
+
+        for parca in parcalar:
+            if parca.startswith("📅 "):
+                if aktif_blok:
+                    blok = "\\n\\n".join(aktif_blok)
+                    if "Toplam Maç: 0" not in blok:
+                        gun_bloklari.append(blok)
+                aktif_blok = [parca]
+            elif aktif_blok:
+                aktif_blok.append(parca)
+
+        if aktif_blok:
+            blok = "\\n\\n".join(aktif_blok)
+            if "Toplam Maç: 0" not in blok:
+                gun_bloklari.append(blok)
+
+        return gun_bloklari
 
     if not parcalar:
         return []

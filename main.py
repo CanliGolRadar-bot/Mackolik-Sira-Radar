@@ -827,7 +827,7 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
         bulunanlar.sort(key=lambda item: item["time"])
         if not bulunanlar:
             await update.message.reply_text(
-                "🔎 /İY SONUCU\\n\\n"
+                "🔎 /İY SONUCU\n\n"
                 "Koşullara uyan başlamamış maç bulunamadı."
             )
             return
@@ -840,11 +840,11 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         for no, item in enumerate(bulunanlar, 1):
             lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\\n"
-                f"🏆 {item['league']}\\n"
+                f"{no}. 🏟 {item['home']} - {item['away']}\n"
+                f"🏆 {item['league']}\n"
                 f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}\\n"
-                f"KG Yok: {item['kg']:.2f}\\n"
+                f"🕒 {item['time'].strftime('%H:%M')}\n"
+                f"KG Yok: {item['kg']:.2f}\n"
                 + " | ".join(
                     f"{label}: {odd:.2f}"
                     for label, odd in item["iy_uygunlar"]
@@ -992,7 +992,7 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
         bulunanlar.sort(key=lambda item: item["time"])
         if not bulunanlar:
             await update.message.reply_text(
-                "🔎 /MS SONUCU\\n\\n"
+                "🔎 /MS SONUCU\n\n"
                 "MS1/MS2 ile İY1/İY2 oranları arasında 0.02 veya daha az "
                 "fark bulunan başlamamış maç yok."
             )
@@ -1006,8 +1006,8 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         for no, item in enumerate(bulunanlar, 1):
             lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\\n"
-                f"🏆 {item['league']}\\n"
+                f"{no}. 🏟 {item['home']} - {item['away']}\n"
+                f"🏆 {item['league']}\n"
                 f"📅 {item['time'].strftime('%d.%m.%Y')} "
                 f"🕒 {item['time'].strftime('%H:%M')}"
             )
@@ -1052,8 +1052,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/8 - Dün (/dun)\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları\n"
         "/cs - KG Yok / ÇŞ1 / ÇŞ2 oran eşleşmesi\n"
-        "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar\\n"
-        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar\\n"
+        "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar\n"
+        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar\n"
         "/ms - MS1/MS2 ile İY1/İY2 oran farkı 0.02 veya az maçlar"
     )
 

@@ -1408,10 +1408,9 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 match for match in maclar
                 if match["result"] in ("2/1", "1/2")
             ]
-            gece_sonuclari = [
-                match for match in sonuc_maclari
-                if match["datetime"].hour < 7
-            ]
+            # Gece sırası günün tamamındaki maçların 00:00'dan
+            # itibaren aldığı sıradır; gündüz sonuçları da burada görünür.
+            gece_sonuclari = sonuc_maclari
             saat_sonuclari = [
                 match for match in sonuc_maclari
                 if match["datetime"].hour >= 7

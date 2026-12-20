@@ -185,7 +185,12 @@ def maclari_getir(tarih):
     for match in matches:
         iddaa_code = match.get("iddaaCode")
 
-        if iddaa_code is None:
+        # Maçkolik'te İddaa butonu aktif olmayan kayıtları alma.
+        if (
+            iddaa_code is None
+            or iddaa_code is False
+            or (isinstance(iddaa_code, str) and not iddaa_code.strip())
+        ):
             continue
 
         match_id = str(

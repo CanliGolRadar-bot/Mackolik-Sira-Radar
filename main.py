@@ -135,7 +135,7 @@ def mac_sonucu(match):
 
 
 def maclari_getir(tarih):
-    # Mobil uygulamanın maç akışını ve doğal sırasını doğrudan kullan.
+    # Maçkolik uygulamasının kullandığı livedata akışı.
     tarih_str = tarih.strftime("%d/%m/%Y")
     response = requests.get(
         MACKOLIK_URL,
@@ -145,7 +145,7 @@ def maclari_getir(tarih):
             "User-Agent": "Mozilla/5.0",
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-            "Referer": "https://arsiv.mackolik.com/Canli-Sonuclar"
+            "Referer": "https://arsiv.mackolik.com/"
         },
         timeout=30
     )
@@ -159,6 +159,12 @@ def maclari_getir(tarih):
     for app_sira, row in enumerate(rows, 1):
         if not isinstance(row, list) or len(row) <= 36:
             continue
+
+        # Servis aynı akışta farklı sporlar da döndürebiliyor.
+        # 23. alanı 1 olan kayıtlar futbol maçlarıdır.
+        if row[23] != 1:
+            continue
+
         try:
             match_id = str(row[0])
             ev = str(row[2] or "")
@@ -172,35 +178,40 @@ def maclari_getir(tarih):
             continue
 
         grup = row[36] if isinstance(row[36], list) else []
-        lig_adi = str(grup[3]) if len(grup) > 3 else "Lig"
-        detay = row[15] if len(row) > 15 and isinstance(row[15], dict) else {}
-        skor = str(row[7] or "")
-        ev_gol = dep_gol = None
-        if "-" in skor:
-            try:
-                ev_gol, dep_gol = (int(x) for x in skor.split("-", 1))
-            except (TypeError, ValueError):
-                pass
+        lig_adi = str(grup[9]) if len(grup) > 9 else "Lig"
 
-        ht_ev = sayi_degeri(detay.get("h1"))
-        ht_dep = sayi_degeri(detay.get("h2"))
-        kod = row[5] if len(row) > 5 else None
+        # Maçkolik livedata alanları: HT=7, FT ev=29, FT dep=30.
+        def skor_ayir(value):
+            if value is None:
+                return None, None
+            parcalar = str(value).strip().replace(":", "-").split("-", 1)
+            if len(parcalar) != 2:
+                return None, None
+            try:
+                return int(parcalar[0]), int(parcalar[1])
+            except (TypeError, ValueError):
+                return None, None
+
+        ht_ev, ht_dep = skor_ayir(row[7])
+        ft_ev = sayi_degeri(row[29])
+        ft_dep = sayi_degeri(row[30])
+
+        durum_kodu = row[5] if len(row) > 5 else None
         durum_yazi = str(row[6] or "") if len(row) > 6 else ""
-        tamamlandi = kod in (4, 13) or durum_yazi == "MS"
+        tamamlandi = durum_kodu in (4, 13, "4", "13") or durum_yazi == "MS"
 
         iddaa_kodu = row[14] if len(row) > 14 else None
         iddaa_aktif = (
-            len(row) > 23 and row[23] == 1
-            and iddaa_kodu not in (None, 0, "0", "")
+            iddaa_kodu not in (None, 0, "0", "")
         )
 
         result = None
         if tamamlandi and iddaa_aktif and None not in (
-            ht_ev, ht_dep, ev_gol, dep_gol
+            ht_ev, ht_dep, ft_ev, ft_dep
         ):
-            if ht_dep > ht_ev and ev_gol > dep_gol:
+            if ht_dep > ht_ev and ft_ev > ft_dep:
                 result = "2/1"
-            elif ht_ev > ht_dep and dep_gol > ev_gol:
+            elif ht_ev > ht_dep and ft_dep > ft_ev:
                 result = "1/2"
 
         maclar.append({
@@ -211,10 +222,9 @@ def maclari_getir(tarih):
             "date": dt.strftime("%d.%m"),
             "datetime": dt,
             "iddaa": iddaa_kodu if iddaa_aktif else None,
-            # API dizisindeki sıra, Maçkolik uygulamasının maç sırasıdır.
             "order": app_sira,
             "result": result,
-            "state": "finished" if tamamlandi else str(kod)
+            "state": "finished" if tamamlandi else str(durum_kodu)
         })
 
     return len(rows), maclar

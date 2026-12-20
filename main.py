@@ -159,6 +159,7 @@ def maclari_getir(tarih):
 
     rows = payload.get("m") or []
     maclar = []
+    iddaa_total = 0
     for app_sira, row in enumerate(rows, 1):
         if not isinstance(row, list) or len(row) <= 36:
             continue
@@ -207,12 +208,12 @@ def maclari_getir(tarih):
         iddaa_aktif = (
             iddaa_kodu not in (None, 0, "0", "")
         )
+        if iddaa_aktif:
+            iddaa_total += 1
 
-        # Adaylar ve sıralama yalnızca İddaa butonu aktif futbol
-        # maçları üzerinden oluşturulur.
-        if not iddaa_aktif:
-            continue
-
+        # Uygulamadaki sıra, İddaa kodu olsun veya olmasın bütün
+        # futbol maçları üzerinden hesaplanır. İddaa durumu yalnızca
+        # ayrı istatistik olarak tutulur; sıralamadan maç çıkarılmaz.
         result = None
         if tamamlandi and None not in (
             ht_ev, ht_dep, ft_ev, ft_dep
@@ -235,7 +236,7 @@ def maclari_getir(tarih):
             "state": "finished" if tamamlandi else str(durum_kodu)
         })
 
-    return len(rows), maclar
+    return len(rows), iddaa_total, maclar
 
 
 def siralamalari_olustur(maclar):
@@ -279,7 +280,7 @@ def gunluk_sira_haritasi(liste):
 def mackolik_listeleri():
     now = datetime.now(ISTANBUL)
 
-    toplam, maclar = maclari_getir(now.date())
+    toplam, iddaa_total, maclar = maclari_getir(now.date())
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
 
@@ -302,7 +303,7 @@ def mackolik_listeleri():
 
     return (
         toplam,
-        len(maclar),
+        iddaa_total,
         lig,
         saat,
         saat07,

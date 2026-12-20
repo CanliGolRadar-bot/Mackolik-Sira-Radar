@@ -883,7 +883,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         now.date()
     ]
 
-    lines = ["📊 Z RAPORU", ""]
+    lines = ["📌 Z RAPORU", ""]
 
     try:
         for tarih in tarihler:
@@ -891,29 +891,46 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             lig, saat, saat07 = siralamalari_olustur(maclar)
 
-            lig_siralar = [
-                str(sira)
+            # Ters saat: günün son maçından ilk maçına doğru 1, 2, 3...
+            ters_saat = list(reversed(saat))
+
+            sonuc_maclari = [
+                match for match in maclar
+                if match["result"] in ("2/1", "1/2")
+            ]
+
+            lig_sira = {
+                match["id"]: sira
                 for sira, match in enumerate(lig, 1)
-                if match["result"] in ("2/1", "1/2")
-            ]
-
-            saat_siralar = [
-                str(sira)
+            }
+            saat_sira = {
+                match["id"]: sira
                 for sira, match in enumerate(saat, 1)
-                if match["result"] in ("2/1", "1/2")
-            ]
-
-            saat07_siralar = [
-                str(sira)
+            }
+            saat07_sira = {
+                match["id"]: sira
                 for sira, match in enumerate(saat07, 1)
-                if match["result"] in ("2/1", "1/2")
-            ]
+            }
+            ters_saat_sira = {
+                match["id"]: sira
+                for sira, match in enumerate(ters_saat, 1)
+            }
+
+            def siralari_yaz(harita):
+                degerler = sorted(
+                    harita[match["id"]]
+                    for match in sonuc_maclari
+                    if match["id"] in harita
+                )
+                return " | ".join(map(str, degerler)) if degerler else "Yok"
 
             lines.extend([
-                f"📅 {tarih.strftime('%d.%m')}",
-                f"Lig: {'-'.join(lig_siralar) or 'Yok'}",
-                f"Saat: {'-'.join(saat_siralar) or 'Yok'}",
-                f"Saat 07: {'-'.join(saat07_siralar) or 'Yok'}",
+                f"📅 {tarih.strftime('%d.%m.%Y')}",
+                f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
+                f"📋 Lig: {siralar_yaz(lig_sira)}",
+                f"⏰ Saat: {siralar_yaz(saat_sira)}",
+                f"🌅 07:00+: {siralar_yaz(saat07_sira)}",
+                f"🔄 Ters Saat: {siralar_yaz(ters_saat_sira)}",
                 ""
             ])
 
@@ -925,7 +942,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await mesaj_gonder(update, lines)
-
 
 def main():
     if not TOKEN:

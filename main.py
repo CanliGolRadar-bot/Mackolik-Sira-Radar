@@ -1847,7 +1847,6 @@ async def bildirimleri_tara(application):
     # Z raporu otomatik bildirime dahil değildir.
     # Z raporu bilerek hariç; diğer maç/oran raporları otomatik taranır.
     komutlar = [
-        ("adaylar", adaylar),
         ("aralik", aralik),
         ("eslesme", eslesme),
         ("2li", ikili),

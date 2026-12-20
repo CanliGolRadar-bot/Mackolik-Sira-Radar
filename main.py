@@ -1236,14 +1236,22 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _, maclar = maclari_getir(tarih)
 
             lig, saat, saat07 = siralamalari_olustur(maclar)
+            gece = [m for m in saat if m["datetime"].hour < 7]
 
-            duz_haritalar = {
-                "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
-                "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)}
-            }
-            ters_saat_haritasi = {
-                m["id"]: i for i, m in enumerate(reversed(saat), 1)
+            # Üç listenin de sıra numaraları sondan başa verilir.
+            ters_haritalar = {
+                "gece": {
+                    m["id"]: i
+                    for i, m in enumerate(reversed(gece), 1)
+                },
+                "saat": {
+                    m["id"]: i
+                    for i, m in enumerate(reversed(saat), 1)
+                },
+                "lig": {
+                    m["id"]: i
+                    for i, m in enumerate(reversed(lig), 1)
+                }
             }
 
             sonuc_maclari = [
@@ -1262,10 +1270,9 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                f"📋 Lig: {siralar_yaz(duz_haritalar['lig'])}",
-                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'])}",
-                f"🌞 Gündüz: {siralar_yaz(duz_haritalar['saat07'])}",
-                f"🔄 Ters Saat: {siralar_yaz(ters_saat_haritasi)}",
+                f"🌙 Gece: {siralar_yaz(ters_haritalar['gece'])}",
+                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'])}",
+                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'])}",
                 ""
             ])
 

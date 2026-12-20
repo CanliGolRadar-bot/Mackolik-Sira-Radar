@@ -1035,7 +1035,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/zraporu - 2/1 ve 1/2 sıra numaraları\n"
         "/cs - KG Yok / ÇŞ1 / ÇŞ2 oran eşleşmesi\n"
         "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar\\n"
-        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar"\n"
+        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar\\n"
         "/ms - MS1/MS2 ile İY1/İY2 oran farkı 0.02 veya az maçlar"
     )
 

@@ -378,8 +378,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/eslesme - Üç sıralamadan ikisi eşleşen maçlar\n"
         "/3luk - Son üç günün sıralama boşlukları\n"
         "/2li - Çapraz sıra eşleşmeleri\n"
-        "/lig - Saat ve Saat 07 çapraz 2 sıra farkı\n"
-        "/dun - Dünkü Lig sıralarında 2 farkın bugünkü ortası\n"
+        "/1 - Eşleşme (/eslesme)\n"
+        "/2 - Lig (/lig)\n"
+        "/3 - Adaylar (/adaylar)\n"
+        "/4 - Ters Saat - Lig eşleşmesi\n"
+        "/5 - Aralık (/aralik)\n"
+        "/6 - 2'li (/2li)\n"
+        "/7 - 3'lük (/3luk)\n"
+        "/8 - Dün (/dun)\n"
         "/zraporu - 2/1 ve 1/2 sıra numaraları"
     )
 
@@ -813,6 +819,30 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         lines.append("")
 
+    await mesaj_gonder(update, lines)
+
+
+async def ters_saat_lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Ters Saat ve Lig listelerinde aynı sıra numarasındaki aynı maçı bulur."""
+    result = await verileri_al(update)
+    if result is None:
+        return
+
+    total, iddaa_total, lig_listesi, saat, saat07, adaylar, now = result
+    bulunanlar = []
+
+    for ters_mac, lig_mac in zip(reversed(saat), lig_listesi):
+        if ters_mac["id"] == lig_mac["id"]:
+            bulunanlar.append(ters_mac["name"])
+
+    if not bulunanlar:
+        await update.message.reply_text(
+            "Ters Saat ve Lig sıralarında aynı sıra numarasında eşleşen maç bulunamadı."
+        )
+        return
+
+    lines = ["🔎 TERS SAAT - LİG EŞLEŞMESİ"]
+    lines.extend(f"{no}. {adi}" for no, adi in enumerate(bulunanlar, 1))
     await mesaj_gonder(update, lines)
 
 
@@ -1276,6 +1306,16 @@ def main():
     application.add_handler(CommandHandler("lig", lig))
     application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
+
+    # Sayısal komut kısayolları; mevcut metin komutları korunur.
+    application.add_handler(CommandHandler("1", eslesme))
+    application.add_handler(CommandHandler("2", lig))
+    application.add_handler(CommandHandler("3", adaylar))
+    application.add_handler(CommandHandler("4", ters_saat_lig))
+    application.add_handler(CommandHandler("5", aralik))
+    application.add_handler(CommandHandler("6", ikili))
+    application.add_handler(CommandHandler("7", uc_luk))
+    application.add_handler(CommandHandler("8", dun))
 
     logging.info("MACKOLİK SIRA RADAR başlatılıyor.")
 

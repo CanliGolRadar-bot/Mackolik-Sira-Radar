@@ -2035,10 +2035,15 @@ def main():
     application.add_handler(CommandHandler("iy", iy))
     application.add_handler(CommandHandler("ms", ms))
 
-    # Sayısal komut kısayolları; mevcut metin komutları korunur.
+    # Sayısal komut kısayolları; menüde listelenen tüm numaralar kayıtlıdır.
     application.add_handler(CommandHandler("1", eslesme))
     application.add_handler(CommandHandler("2", lig))
+    application.add_handler(CommandHandler("3", adaylar))
     application.add_handler(CommandHandler("4", ters_saat_lig))
+    application.add_handler(CommandHandler("5", aralik))
+    application.add_handler(CommandHandler("6", ikili))
+    application.add_handler(CommandHandler("7", uc_luk))
+    application.add_handler(CommandHandler("8", dun))
 
     application.run_polling(drop_pending_updates=True)
 

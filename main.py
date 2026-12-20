@@ -449,8 +449,6 @@ def iddaa_cs_oranlari(markets):
 
 async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """KG Yok ile ÇŞ1 veya ÇŞ2 oranı arasındaki 0.02 eşleşmesini bulur."""
-    await update.message.reply_text("🔎 İDDAA.COM oranları taranıyor...")
-
     try:
         payload = await asyncio.to_thread(
             iddaa_json_get,
@@ -523,42 +521,12 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "diff": fark
                 })
 
-        if not bulunanlar:
-            await update.message.reply_text(
-                "🔎 /CS SONUCU\n\n"
-                "İddaa.com'da koşullara uyan maç bulunamadı. "
-                "Yalnızca KG Yok ve ÇŞ1/ÇŞ2 oranları 1.80 ve üzeri "
-                "olan, aralarındaki farkı 0.02 veya daha az olan "
-                "maçlar listelenir."
-            )
-            return
-
-        bulunanlar.sort(key=lambda item: item["time"])
-        lines = [
-            "🎯 İDDAA.COM /CS RADAR",
-            f"Eşleşme: {len(bulunanlar)}",
-            "Filtre: 1.80+ | oran farkı ≤ 0.02",
-            ""
-        ]
-        for no, item in enumerate(bulunanlar, 1):
-            lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\n"
-                f"🏆 {item['league']}\n"
-                f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}\n"
-                f"KG Yok: {item['kg']:.2f}\n"
-                f"{item['cs_label']}: {item['cs']:.2f}\n"
-                f"Fark: {item['diff']:.2f}"
-            )
-
-        await mesaj_gonder(update, lines)
+        await update.message.reply_text("MAÇ VAR" if bulunanlar else "MAÇ YOK")
+        return
 
     except Exception as error:
         logging.exception("İddaa.com /cs oran taraması başarısız")
-        await update.message.reply_text(
-            "❌ İDDAA.COM ORAN HATASI\n\n"
-            f"{str(error)[:1200]}"
-        )
+        await update.message.reply_text("HATA")
 
 
 def iddaa_metin_normalize(value):

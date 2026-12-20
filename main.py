@@ -1768,12 +1768,15 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
+                "🔵 DÜZ",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                f"📋 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
-                f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'], sonuc_maclari)}",
-                f"🌞 Gündüz: {siralar_yaz(duz_haritalar['gunduz'], gunduz_sonuclari)}",
-                f"🔄 Ters Saat: {siralar_yaz(ters_haritalar['saat'], sonuc_maclari)}",
-                f"🔁 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
+                f"🔵 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
+                f"🔵 Saat: {siralar_yaz(duz_haritalar['saat'], sonuc_maclari)}",
+                f"🟢 Gündüz: {siralar_yaz(duz_haritalar['gunduz'], gunduz_sonuclari)}",
+                "",
+                "🟠 TERS",
+                f"🟠 Ters Saat: {siralar_yaz(ters_haritalar['saat'], sonuc_maclari)}",
+                f"🔴 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
                 ""
             ])
 

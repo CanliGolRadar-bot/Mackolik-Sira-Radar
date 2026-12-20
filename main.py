@@ -442,9 +442,9 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ""
     ]
 
-    for match in maclar:
+    for no, match in enumerate(maclar, 1):
         lines.append(
-            f"🏟 {match['name']}\n"
+            f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
             f"🔄 HT/FT: {match['result']}\n"
             f"⏱ Saat sırası: {match['saat_sira']}\n"
@@ -513,9 +513,9 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ""
     ]
 
-    for match in sirali_maclar:
+    for no, match in enumerate(sirali_maclar, 1):
         lines.append(
-            f"🏟 {match['name']}\n"
+            f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
             f"⏱ Saat sırası: {match['saat_sira']}\n"
             f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
@@ -589,9 +589,9 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ""
     ]
 
-    for match, lig_no, saat_no, saat07_no, eslesenler in bulunanlar:
+    for no, (match, lig_no, saat_no, saat07_no, eslesenler) in enumerate(bulunanlar, 1):
         lines.append(
-            f"🏟 {match['name']}\n"
+            f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
             f"🏆 Lig sırası: {lig_no}\n"
             f"⏱ Saat sırası: {saat_no}\n"
@@ -680,7 +680,7 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
         b = cift["lig_mac"]
 
         lines.append(
-            f"🔗 EŞLEŞME {no}\n\n"
+            f"{no}. 🔗 EŞLEŞME\n\n"
             f"🕖 SAAT 07 MAÇI\n"
             f"🏟 {a['name']}\n"
             f"📅 {a['date']}  🕒 {a['time']}\n"
@@ -788,9 +788,9 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "",
     ]
 
-    for match in sirali:
+    for no, match in enumerate(sirali, 1):
         lines.append(
-            f"🏟 ADAY MAÇ\n"
+            f"{no}. 🏟 ADAY MAÇ\n"
             f"🏟 {match['name']}\n"
             f"🏆 Lig: {match['league']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
@@ -888,9 +888,9 @@ async def dun(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ""
     ]
 
-    for hedef in sirali:
+    for no, hedef in enumerate(sirali, 1):
         lines.append(
-            f"🎯 BUGÜNKÜ ADAY\n"
+            f"{no}. 🎯 BUGÜNKÜ ADAY\n"
             f"🏟 {hedef['name']}\n"
             f"🏆 Lig: {hedef['league']}\n"
             f"📅 {hedef['date']}  🕒 {hedef['time']}\n"
@@ -981,9 +981,9 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     lines = [f"🔎 3'LÜK RADAR: VAR ({len(sirali)})", ""]
 
-    for match in sirali:
+    for no, match in enumerate(sirali, 1):
         lines.append(
-            f"🏟 {match['name']}\n"
+            f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}"
         )
 

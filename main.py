@@ -1068,9 +1068,9 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🌅 07:00+: {siralar_yaz(duz_haritalar['saat07'])}",
                 "",
                 f"🔴 TERS [Toplam Maç: {len(sonuc_maclari)}]",
-                f"📋 Lig: {siralar_yaz(ters_haritalar['lig'])}",
-                f"⏰ Saat: {siralar_yaz(ters_haritalar['saat'])}",
-                f"🌅 07:00+: {siralar_yaz(ters_haritalar['saat07'])}",
+                f"📋 Ters Lig: {siralar_yaz(ters_haritalar['lig'])}",
+                f"🔄 Ters Saat: {siralar_yaz(ters_haritalar['saat'])}",
+                f"🌅 Ters 07:00+: {siralar_yaz(ters_haritalar['saat07'])}",
                 ""
             ])
 

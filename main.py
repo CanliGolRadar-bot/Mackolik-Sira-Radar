@@ -1035,37 +1035,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 return " | ".join(map(str, degerler)) if degerler else "Yok"
 
-            # Beş sıralamadaki sonuç numaralarını bir araya getir.
-            # En küçük ve en büyük sıra arasındaki kullanılmayan numaralar
-            # Z raporunda ara sayı olarak gösterilir.
-            tum_sira_numaralari = set()
-            for harita in (
-                lig_sira,
-                saat_sira,
-                saat07_sira,
-                ters_saat_sira,
-                ters_lig_sira
-            ):
-                tum_sira_numaralari.update(
-                    harita[match["id"]]
-                    for match in sonuc_maclari
-                    if match["id"] in harita
-                )
-
-            if tum_sira_numaralari:
-                ara_sayilar = sorted(
-                    set(range(
-                        min(tum_sira_numaralari),
-                        max(tum_sira_numaralari) + 1
-                    )) - tum_sira_numaralari
-                )
-                ara_sayi_yaz = (
-                    " | ".join(map(str, ara_sayilar))
-                    if ara_sayilar else "Yok"
-                )
-            else:
-                ara_sayi_yaz = "Yok"
-
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
@@ -1074,7 +1043,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🌞 Gündüz: {siralar_yaz(saat07_sira)}",
                 f"🔄 Ters Saat: {siralar_yaz(ters_saat_sira)}",
                 f"🔁 Ters Lig: {siralar_yaz(ters_lig_sira)}",
-                f"🕳 Ara sayı: {ara_sayi_yaz}",
                 ""
             ])
 

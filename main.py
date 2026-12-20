@@ -1041,10 +1041,8 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
                 "saat07": {m["id"]: i for i, m in enumerate(saat07, 1)}
             }
-            ters_haritalar = {
-                "lig": {m["id"]: i for i, m in enumerate(reversed(lig), 1)},
-                "saat": {m["id"]: i for i, m in enumerate(reversed(saat), 1)},
-                "saat07": {m["id"]: i for i, m in enumerate(reversed(saat07), 1)}
+            ters_saat_haritasi = {
+                m["id"]: i for i, m in enumerate(reversed(saat), 1)
             }
 
             sonuc_maclari = [
@@ -1062,15 +1060,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             lines.extend([
                 f"📅 {tarih.strftime('%d.%m.%Y')}",
-                f"🟢 DÜZ [Toplam Maç: {len(sonuc_maclari)}]",
+                f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
                 f"📋 Lig: {siralar_yaz(duz_haritalar['lig'])}",
                 f"⏰ Saat: {siralar_yaz(duz_haritalar['saat'])}",
-                f"🌅 07:00+: {siralar_yaz(duz_haritalar['saat07'])}",
-                "",
-                f"🔴 TERS [Toplam Maç: {len(sonuc_maclari)}]",
-                f"📋 Ters Lig: {siralar_yaz(ters_haritalar['lig'])}",
-                f"🔄 Ters Saat: {siralar_yaz(ters_haritalar['saat'])}",
-                f"🌅 Ters 07:00+: {siralar_yaz(ters_haritalar['saat07'])}",
+                f"🌞 Gündüz: {siralar_yaz(duz_haritalar['saat07'])}",
+                f"🔄 Ters Saat: {siralar_yaz(ters_saat_haritasi)}",
                 ""
             ])
 
@@ -1082,7 +1076,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await mesaj_gonder(update, lines)
-
 
 
 # Bildirim kayıtları Railway üzerindeki /data kalıcı diskinde tutulur.
@@ -1128,7 +1121,7 @@ def bildirim_parcalari(command, texts):
     parcalar = [p.strip() for p in tam_metin.split("\n\n") if p.strip()]
 
     if command == "zraporu":
-        # Her günün DÜZ ve TERS bölümlerini tek bildirimde tut.
+        # Her günün Z raporu bloğunu tek bildirimde tut.
         gun_bloklari = []
         aktif_blok = []
 
@@ -1136,7 +1129,7 @@ def bildirim_parcalari(command, texts):
             if parca.startswith("📅 "):
                 if aktif_blok:
                     blok = "\\n\\n".join(aktif_blok)
-                    if "Toplam Maç: 0" not in blok:
+                    if "2/1 - 1/2 Toplam: 0" not in blok:
                         gun_bloklari.append(blok)
                 aktif_blok = [parca]
             elif aktif_blok:
@@ -1144,7 +1137,7 @@ def bildirim_parcalari(command, texts):
 
         if aktif_blok:
             blok = "\\n\\n".join(aktif_blok)
-            if "Toplam Maç: 0" not in blok:
+            if "2/1 - 1/2 Toplam: 0" not in blok:
                 gun_bloklari.append(blok)
 
         return gun_bloklari

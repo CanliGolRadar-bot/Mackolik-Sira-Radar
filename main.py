@@ -735,11 +735,31 @@ async def test(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     total, iddaa_total, lig, saat, saat07, adaylar, now = result
 
+    # Sıralama kaynağındaki tutarsızlıkları teşhis et.
+    idler = [str(m.get("id")) for m in lig]
+    sira_degerleri = [m.get("order") for m in lig]
+    dolu_siralar = [x for x in sira_degerleri if x is not None]
+    tekrar_id = len(idler) - len(set(idler))
+    tekrar_sira = len(dolu_siralar) - len(set(dolu_siralar))
+    eksik_sira = sum(1 for x in sira_degerleri if x is None)
+    saatler = [m["datetime"] for m in saat]
+
     await update.message.reply_text(
-        "✅ MACKOLİK BAĞLANTISI BAŞARILI\n\n"
-        f"Toplam maç kaydı: {total}\n"
-        f"İddaa kodlu maç: {iddaa_total}\n"
-        f"2/1 ve 1/2 maç sayısı: {len(adaylar)}"
+        "🔎 MAÇKOLİK VERİ KONTROLÜ\n\n"
+        f"Kaynak: Maçkolik maç listesi\n"
+        f"Toplam kayıt: {total}\n"
+        f"İddaa kodlu kayıt: {iddaa_total}\n"
+        f"2/1 - 1/2 biten: {len(adaylar)}\n\n"
+        "📋 SIRALAMA KONTROLÜ\n"
+        f"SortOrder eksik: {eksik_sira}\n"
+        f"Tekrarlanan SortOrder: {tekrar_sira}\n"
+        f"Tekrarlanan maç ID: {tekrar_id}\n"
+        f"En düşük SortOrder: {min(dolu_siralar) if dolu_siralar else '-'}\n"
+        f"En yüksek SortOrder: {max(dolu_siralar) if dolu_siralar else '-'}\n\n"
+        "⏰ SAAT KONTROLÜ\n"
+        f"İlk maç: {min(saatler).strftime('%d.%m %H:%M') if saatler else '-'}\n"
+        f"Son maç: {max(saatler).strftime('%d.%m %H:%M') if saatler else '-'}\n"
+        f"Kontrol zamanı: {now.strftime('%d.%m.%Y %H:%M:%S')}"
     )
 
 

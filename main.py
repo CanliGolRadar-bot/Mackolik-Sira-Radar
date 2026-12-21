@@ -1141,7 +1141,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR\n\n"
         "/test - Veri bağlantısı\n"
-        "/adaylar - Bitmiş 2/1 ve 1/2 maçları\n"
         "/aralik - Tam bir sıra boşluğunu dolduran maçlar\n"
         "/eslesme - Üç sıralamadan ikisi eşleşen maçlar\n"
         "/3luk - Son üç günün sıralama boşlukları\n"
@@ -2174,6 +2173,8 @@ async def bildirimleri_tara(application):
 
 async def bildirim_baslat(application):
     bildirim_db_hazirla()
+    # Servis yeniden başladığında eski günün sırası kalmasın.
+    await sabit_sira_guncelle(application)
     # Maçkolik yalnızca salı ve cuma 00:00'da tek kez alınır.
     application.job_queue.run_daily(
         sabit_sira_guncelle,
@@ -2213,7 +2214,6 @@ def main():
 
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("test", test))
-    application.add_handler(CommandHandler("adaylar", adaylar))
     application.add_handler(CommandHandler("aralik", aralik))
     application.add_handler(CommandHandler("eslesme", eslesme))
     application.add_handler(CommandHandler("2li", ikili))

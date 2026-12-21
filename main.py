@@ -1828,7 +1828,17 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         for tarih in tarihler:
-            _, maclar = maclari_getir(tarih)
+            # Z Raporu sabit Salı/Cuma sırasını kullanmaz; Maçkolik'ten
+            # her çalıştırıldığında canlı veriyi çeker ve yalnızca seçilen
+            # takvim gününe ait maçları rapora alır.
+            _, tum_maclar = await asyncio.to_thread(
+                mackolik_verisini_cek, tarih
+            )
+            maclar = [
+                match for match in tum_maclar
+                if match.get("datetime") is not None
+                and match["datetime"].date() == tarih
+            ]
             lig, saat, _ = siralamalari_olustur(maclar)
 
             # Saat: 00:00'dan gün sonuna kadar kesintisiz sıra.
@@ -1979,9 +1989,64 @@ def bildirim_eslesme_anahtari(command, parca):
     return hashlib.sha256(kimlik.encode("utf-8")).hexdigest()
 
 
+async def canli_sonuclari_sabit_siraya_isle():
+    """
+    Salı/Cuma alınan sıra numaralarını değiştirmeden, Maçkolik'in güncel
+    canlı akışından biten maçların HT/FT sonuçlarını sabit kayda işler.
+    Böylece 5 dakikalık otomatik komut taraması yeni sonuçları görür.
+    """
+    snapshot = mackolik_snapshot_oku()
+    if snapshot is None:
+        logging.info("Canlı sonuç güncellemesi atlandı: sabit sıra kaydı yok.")
+        return
+
+    anchor_date, total, sabit_maclar = snapshot
+    bugun = datetime.now(ISTANBUL).date()
+
+    try:
+        _, canli_maclar = await asyncio.to_thread(
+            mackolik_verisini_cek, bugun
+        )
+        canli_haritasi = {
+            str(match["id"]): match
+            for match in canli_maclar
+            if match.get("id") is not None
+        }
+
+        degisen = 0
+        for match in sabit_maclar:
+            canli = canli_haritasi.get(str(match.get("id")))
+            if canli is None:
+                continue
+
+            yeni_sonuc = canli.get("result")
+            yeni_durum = canli.get("state")
+            if (
+                match.get("result") != yeni_sonuc
+                or match.get("state") != yeni_durum
+            ):
+                match["result"] = yeni_sonuc
+                match["state"] = yeni_durum
+                degisen += 1
+
+        if degisen:
+            # anchor_date, toplam ve maçların order alanları aynen korunur.
+            mackolik_snapshot_kaydet(
+                anchor_date, total, sabit_maclar
+            )
+
+        logging.info(
+            "Canlı sonuç eşitlemesi tamamlandı: gün=%s, sabit_sıra_tarihi=%s, "
+            "canlı_maç=%s, güncellenen=%s",
+            bugun, anchor_date, len(canli_maclar), degisen
+        )
+    except Exception:
+        logging.exception("Otomatik canlı sonuç eşitlemesi başarısız.")
+
+
 async def bildirimleri_tara(application):
-    # Z raporu otomatik bildirime dahil değildir.
-    # Z raporu bilerek hariç; diğer maç/oran raporları otomatik taranır.
+    # Komutların sabit sıraları Salı/Cuma kaydından, sonuçları ise
+    # her taramada Maçkolik'in güncel canlı akışından gelir.
     komutlar = [
         ("aralik", aralik),
         ("eslesme", eslesme),
@@ -2013,6 +2078,9 @@ async def bildirimleri_tara(application):
             logging.info("Bildirim taraması başladı: abone=%s, komut=%s", len(chat_ids), len(komutlar))
             if not chat_ids:
                 continue
+
+            # Önce sonuçları güncelle; ardından komutları aynı güncel veriyle tara.
+            await canli_sonuclari_sabit_siraya_isle()
 
             for command, handler in komutlar:
                 fake_update = BildirimUpdate()

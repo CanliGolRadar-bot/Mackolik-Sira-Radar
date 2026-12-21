@@ -1147,7 +1147,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/2li - Çapraz sıra eşleşmeleri\n"
         "/1 - Eşleşme (/eslesme)\n"
         "/2 - Lig (/lig)\n"
-        "/3 - Adaylar (/adaylar)\n"
+        "/3 - 2/1 ve 1/2 adayları\n"
         "/4 - Ters Saat - Lig eşleşmesi\n"
         "/5 - Aralık (/aralik)\n"
         "/6 - 2'li (/2li)\n"

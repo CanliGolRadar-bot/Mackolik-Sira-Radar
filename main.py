@@ -865,12 +865,41 @@ def nesine_oran_etkinliklerini_getir():
          if isinstance(option, dict)),
         {}
     )
+    market_probe = []
+    for raw_event in raw_events:
+        if not isinstance(raw_event, dict) or str(raw_event.get("TYPE")) != "1":
+            continue
+        for market in raw_event.get("MA") or []:
+            if not isinstance(market, dict):
+                continue
+            market_probe.append({
+                "id": market.get("ID"),
+                "mtid": market.get("MTID"),
+                "mt": market.get("MT"),
+                "name": market.get("NO"),
+                "options": [
+                    option.get("N") for option in (market.get("OCA") or [])
+                    if isinstance(option, dict)
+                ]
+            })
+        if len(market_probe) >= 35:
+            break
+    target_labels = []
+    for event in events:
+        for market in event.get("m") or []:
+            labels = [option.get("n") for option in (market.get("o") or [])]
+            if any("evet" in iddaa_metin_normalize(label) for label in labels) or any(
+                str(label).strip().startswith("0-1") for label in labels
+            ):
+                target_labels.append({"market": market.get("n"), "id": market.get("market_id"), "options": labels})
     logging.info(
         "Nesine bülten yedeği: üst_alanlar=%s, lig=%s, ham_futbol=%s, "
-        "okunan_maç=%s, örnek_market_alanları=%s, örnek_seçenek_alanları=%s",
+        "okunan_maç=%s, örnek_market_alanları=%s, örnek_seçenek_alanları=%s, "
+        "market_örneği=%s, hedef_seçenekler=%s",
         list(payload.keys())[:12], len(league_names),
         sum(1 for event in raw_events if isinstance(event, dict) and str(event.get("TYPE")) == "1"),
-        len(events), list(sample_market.keys())[:12], list(sample_option.keys())[:12]
+        len(events), list(sample_market.keys())[:12], list(sample_option.keys())[:12],
+        market_probe, target_labels[:20]
     )
     return events
 

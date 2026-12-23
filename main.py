@@ -817,14 +817,33 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
+        debug_logged = [False]
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 detail_data = detail.get("data") or {}
                 markets = detail_data.get("m") or detail_data.get("markets") or event.get("m") or []
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
+                if not debug_logged[0]:
+                    debug_logged[0] = True
+                    logging.info(
+                        "/evet market örneği: %s",
+                        [
+                            {
+                                "t": market.get("t"),
+                                "st": market.get("st"),
+                                "name": iddaa_market_adi(market),
+                                "options": [
+                                    option.get("n") for option in (market.get("o") or [])
+                                    if isinstance(option, dict)
+                                ]
+                            }
+                            for market in markets if isinstance(market, dict)
+                        ][:60]
+                    )
                 return event, ee, zero_one
             except Exception:
+                logging.exception("İddaa /evet maç detayı okunamadı.")
                 return event, None, None
 
         from concurrent.futures import ThreadPoolExecutor

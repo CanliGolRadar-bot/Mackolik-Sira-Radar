@@ -647,6 +647,7 @@ def iddaa_metin_normalize(value):
 
 
 def iddaa_evet_evet_oranlari(markets):
+    """Evet/Evet ve 0-1 Gol oranlarını market adı ve seçenek etiketlerinden bulur."""
     evet_evet = None
     sifir_bir = None
 
@@ -655,41 +656,46 @@ def iddaa_evet_evet_oranlari(markets):
             continue
 
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
-        options = market.get("o") or []
+        options = market.get("o") or market.get("options") or []
+        compact_market = market_name.replace(" ", "")
 
-        # 1. yarı / 2. yarı karşılıklı gol pazarındaki Evet/Evet seçeneği.
+        # Market adları sağlayıcı tarafında farklı yazılabildiğinden
+        # seçenek adlarını da esas al; benzersiz Evet/Evet ve 0-1 etiketleri kullanılır.
         is_half_both_score = (
-            ("1 yari" in market_name or "ilk yari" in market_name)
-            and ("2 yari" in market_name or "ikinci yari" in market_name)
-            and "karsilikli gol" in market_name
+            (("1yari" in compact_market or "ilkyari" in compact_market)
+             and ("2yari" in compact_market or "ikinc yari" in market_name)
+             and ("karsilikligol" in compact_market or "karsilikli" in compact_market))
+            or "yarikarsilikligol" in compact_market
         )
-        # Toplam gol aralığı pazarındaki 0-1 gol seçeneği.
         is_total_goal_range = (
-            "toplam gol araligi" in market_name
-            or "gol araligi" in market_name
+            "toplamgol" in compact_market or "gol araligi" in market_name
+            or "gol araligi" in compact_market
         )
 
         for option in options:
             if not isinstance(option, dict):
                 continue
-            option_name = iddaa_metin_normalize(option.get("n"))
-            odd = oran_float(option.get("odd"))
+            option_name = iddaa_metin_normalize(
+                option.get("n") or option.get("name") or option.get("label")
+            )
+            odd = oran_float(option.get("odd") or option.get("o") or option.get("odds"))
             if odd is None:
                 continue
 
             compact_option = option_name.replace(" ", "")
-            if is_half_both_score and compact_option in (
-                "evetevet", "yesyes"
+            if compact_option in ("evetevet", "yesyes") and (
+                is_half_both_score or not market_name
+                or "yari" in compact_market
             ):
                 evet_evet = odd
 
-            if is_total_goal_range and compact_option in (
-                "01gol", "0 1 gol", "0 1"
+            if compact_option in ("01gol", "01", "0 1 gol".replace(" ", "")) and (
+                is_total_goal_range or not market_name
+                or "toplamgol" in compact_market
             ):
                 sifir_bir = odd
 
     return evet_evet, sifir_bir
-
 
 async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Evet/Evet ile 0-1 Gol oranı birbirine en yakın olan maçı bulur."""
@@ -708,9 +714,8 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
-                markets = (detail.get("data") or {}).get("m")
-                if markets is None:
-                    markets = event.get("m") or []
+                detail_data = detail.get("data") or {}
+                markets = detail_data.get("m") or detail_data.get("markets") or event.get("m") or []
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
                 return event, ee, zero_one
             except Exception:

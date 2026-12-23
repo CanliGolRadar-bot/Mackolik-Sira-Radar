@@ -762,186 +762,7 @@ def mackolik_oran_etkinliklerini_getir():
     if usable:
         return usable
     logging.warning("Maçkolik detay oranları 403/boş; Nesine bülten yedeği deneniyor.")
-    return nesine_oran_etkinliklerini_getir()
-
-
-def nesine_oran_etkinliklerini_getir():
-    """Nesine'nin futbol bülteninden geniş marketleri ortak yapıya çevirir."""
-    url = "https://bulten.nesine.com/api/bulten/getprebultenfull"
-    response = requests.get(
-        url,
-        impersonate="chrome120",
-        headers={
-            **HEADERS,
-            "Origin": "https://www.nesine.com",
-            "Referer": "https://www.nesine.com/",
-            "Accept": "application/json, text/javascript, */*; q=0.01",
-            "Authorization": (
-                "Basic RDQ3MDc4RDMtNjcwQi00OUJBLTgxNUYtM0IyMjI2MTM1MTZCOkI4"
-                "MzJCQjZGLTQwMjgtNDIwNS05NjFELTg1N0QxRTZEOTk0OA=="
-            ),
-            "Accept-Encoding": "gzip, deflate, br"
-        },
-        timeout=35
-    )
-    response.raise_for_status()
-    payload = response.json()
-    bulletin = payload.get("sg") or {}
-    raw_events = bulletin.get("EA") or []
-    league_names = {
-        str(item.get("LID")): item.get("N", "")
-        for item in (bulletin.get("LA") or [])
-        if isinstance(item, dict)
-    }
-    translations = payload.get("nsn") or {}
-    def translate_nesine(value):
-        if isinstance(translations, dict):
-            return translations.get(str(value), translations.get(value, value))
-        if isinstance(translations, list):
-            for entry in translations:
-                if isinstance(entry, dict) and str(entry.get("ID")) == str(value):
-                    return entry.get("N") or entry.get("NAME") or entry.get("VALUE") or value
-        return value
-    events = []
-    now = datetime.now(ISTANBUL)
-    for item in raw_events:
-        if not isinstance(item, dict) or str(item.get("TYPE")) != "1":
-            continue
-        date_text = str(item.get("D") or "")
-        time_text = str(item.get("T") or "")
-        match_dt = None
-        for date_format in ("%d.%m.%Y", "%d/%m/%Y"):
-            for time_format in ("%H:%M", "%H:%M:%S"):
-                try:
-                    match_dt = datetime.strptime(
-                        f"{date_text} {time_text}",
-                        f"{date_format} {time_format}"
-                    ).replace(tzinfo=ISTANBUL)
-                    break
-                except ValueError:
-                    pass
-            if match_dt is not None:
-                break
-        if match_dt is None or match_dt <= now:
-            continue
-        markets = []
-        market_names = {
-            1: "Maç Sonucu",
-            4: "Toplam Gol",
-            88: "İlk Yarı Sonucu",
-            89: "Karşılıklı Gol",
-            866: "İlk Yarı / İkinci Yarı Karşılıklı Gol"
-        }
-        option_names = {
-            1: {1: "1", 2: "0", 3: "2"},
-            4: {1: "0-1 Gol", 2: "2-3 Gol", 3: "4-5 Gol", 4: "6+ Gol"},
-            88: {1: "1", 2: "0", 3: "2"},
-            89: {1: "Var", 2: "Yok"},
-            866: {
-                1: "Hayır/Hayır", 2: "Evet/Hayır",
-                3: "Evet/Evet", 4: "Hayır/Evet"
-            }
-        }
-        for market in item.get("MA") or []:
-            if not isinstance(market, dict):
-                continue
-            try:
-                market_id = int(market.get("MTID") or 0)
-            except (TypeError, ValueError):
-                market_id = 0
-            options = []
-            for outcome in market.get("OCA") or []:
-                if not isinstance(outcome, dict):
-                    continue
-                try:
-                    outcome_id = int(outcome.get("N") or 0)
-                except (TypeError, ValueError):
-                    outcome_id = 0
-                label = option_names.get(market_id, {}).get(outcome_id)
-                if label is None:
-                    label = (
-                        outcome.get("NAME") or outcome.get("ON")
-                        or outcome.get("TEXT") or outcome.get("LABEL")
-                        or outcome.get("N")
-                    )
-                odd_value = (
-                    outcome.get("O") if outcome.get("O") is not None
-                    else outcome.get("ODD")
-                )
-                odd = oran_float(odd_value)
-                if label is not None and odd is not None and odd > 1.0:
-                    options.append({"n": str(label), "odd": odd})
-            if options:
-                markets.append({
-                    "n": market_names.get(market_id, str(market.get("NO") or "")),
-                    "t": 1 if market_id == 1 else 2,
-                    "st": market_id,
-                    "market_id": market_id,
-                    "o": options
-                })
-        if markets:
-            league_code = str(item.get("LC") or "")
-            events.append({
-                "i": str(item.get("C") or ""),
-                "d": match_dt.timestamp(),
-                "hn": item.get("HN") or "",
-                "an": item.get("AN") or "",
-                "cn": league_names.get(league_code, league_code),
-                "m": markets
-            })
-    sample_market = next(
-        (market for event in raw_events if isinstance(event, dict)
-         for market in (event.get("MA") or []) if isinstance(market, dict)),
-        {}
-    )
-    sample_option = next(
-        (option for option in (sample_market.get("OCA") or [])
-         if isinstance(option, dict)),
-        {}
-    )
-    market_probe = []
-    for raw_event in raw_events:
-        if not isinstance(raw_event, dict) or str(raw_event.get("TYPE")) != "1":
-            continue
-        for market in raw_event.get("MA") or []:
-            if not isinstance(market, dict):
-                continue
-            market_probe.append({
-                "id": market.get("ID"),
-                "mtid": market.get("MTID"),
-                "mt": market.get("MT"),
-                "name_id": market.get("NO"),
-                "name": translate_nesine(market.get("NO")),
-                "options": [
-                    {
-                        "id": option.get("N"),
-                        "name": translate_nesine(option.get("N"))
-                    }
-                    for option in (market.get("OCA") or [])
-                    if isinstance(option, dict)
-                ]
-            })
-        if len(market_probe) >= 35:
-            break
-    target_labels = []
-    for event in events:
-        for market in event.get("m") or []:
-            labels = [option.get("n") for option in (market.get("o") or [])]
-            if any("evet" in iddaa_metin_normalize(label) for label in labels) or any(
-                str(label).strip().startswith("0-1") for label in labels
-            ):
-                target_labels.append({"market": market.get("n"), "id": market.get("market_id"), "options": labels})
-    logging.info(
-        "Nesine bülten yedeği: üst_alanlar=%s, lig=%s, ham_futbol=%s, "
-        "okunan_maç=%s, örnek_market_alanları=%s, örnek_seçenek_alanları=%s, "
-        "market_örneği=%s, hedef_seçenekler=%s, nsn_tipi=%s, nsn_örneği=%s",
-        list(payload.keys())[:12], len(league_names),
-        sum(1 for event in raw_events if isinstance(event, dict) and str(event.get("TYPE")) == "1"),
-        len(events), list(sample_market.keys())[:12], list(sample_option.keys())[:12],
-        market_probe, target_labels[:20], type(translations).__name__,
-        list(translations.items())[:30] if isinstance(translations, dict) else translations[:30]
-    )
-    return events
+    return usable
 
 
 def iddaa_evet_evet_oranlari(markets):
@@ -1002,31 +823,12 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
-        debug_logged = [0]
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 detail_data = detail.get("data") or {}
                 markets = detail_data.get("m") or detail_data.get("markets") or event.get("m") or []
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
-                if debug_logged[0] < 12:
-                    debug_logged[0] += 1
-                    logging.info(
-                        "/evet market örneği event=%s: %s",
-                        event.get("i"),
-                        [
-                            {
-                                "t": market.get("t"),
-                                "st": market.get("st"),
-                                "name": iddaa_market_adi(market),
-                                "options": [
-                                    option.get("n") for option in (market.get("o") or [])
-                                    if isinstance(option, dict)
-                                ]
-                            }
-                            for market in markets if isinstance(market, dict)
-                        ][:40]
-                    )
                 return event, ee, zero_one
             except Exception:
                 logging.exception("İddaa /evet maç detayı okunamadı.")
@@ -2360,45 +2162,6 @@ async def bildirimleri_tara(application):
             logging.exception("Bildirim döngüsünde beklenmeyen hata.")
 
 
-async def oran_kaynak_smoke_test():
-    """Deploy sonrası market ayrıştırıcısını ve üçüncü taraf bülten yedeğini doğrular."""
-    sample = [
-        {"n": "1. Yarı / 2. Yarı Karşılıklı Gol", "o": [
-            {"n": "Evet/Evet", "odd": 3.25},
-            {"n": "Evet/Hayır", "odd": 4.10}
-        ]},
-        {"n": "Toplam Gol", "o": [
-            {"n": "0-1 Gol", "odd": 2.15},
-            {"n": "2-3 Gol", "odd": 1.80},
-            {"n": "4-5 Gol", "odd": 3.00},
-            {"n": "6+ Gol", "odd": 8.00}
-        ]}
-    ]
-    parsed = iddaa_evet_evet_oranlari(sample)
-    logging.info("Oran ayrıştırıcı testi: Evet/Evet=%s, 0-1=%s", parsed[0], parsed[1])
-    try:
-        events = await asyncio.to_thread(nesine_oran_etkinliklerini_getir)
-        evet_count = 0
-        iy_count = 0
-        ms_count = 0
-        for event in events:
-            ee, tg = iddaa_evet_evet_oranlari(event.get("m") or [])
-            if ee is not None and tg is not None:
-                evet_count += 1
-            kg, iy1, iy2 = iddaa_iy_oranlari(event.get("m") or [])
-            if kg is not None and (iy1 is not None or iy2 is not None):
-                iy_count += 1
-            ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(event.get("m") or [])
-            if (ms1 is not None or ms2 is not None) and (iy1 is not None or iy2 is not None):
-                ms_count += 1
-        logging.info(
-            "Nesine kaynak testi: maç=%s, /evet=%s, /iy=%s, /ms=%s",
-            len(events), evet_count, iy_count, ms_count
-        )
-    except Exception:
-        logging.exception("Nesine oran kaynağı bağlantı testi başarısız.")
-
-
 async def bildirim_baslat(application):
     await application.bot.set_my_commands([
         BotCommand("start", "Botu başlat ve komutları göster"),
@@ -2428,9 +2191,6 @@ async def bildirim_baslat(application):
     # Sıra sabitlenmez; komutlar çalıştıkları anda Maçkolik'ten çeker.
     application.bot_data["bildirim_task"] = asyncio.create_task(
         bildirimleri_tara(application)
-    )
-    application.bot_data["oran_test_task"] = asyncio.create_task(
-        oran_kaynak_smoke_test()
     )
 
 

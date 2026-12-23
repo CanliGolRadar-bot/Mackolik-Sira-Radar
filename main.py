@@ -443,6 +443,53 @@ def araliklari_bul(liste, liste_adi, now):
     return bulunanlar
 
 
+def aralik_en_yakin_adayi_bul(listeler, now):
+    aday_haritasi = {}
+
+    for liste_adi, liste in listeler:
+        for i in range(1, len(liste) - 1):
+            onceki = liste[i - 1]
+            match = liste[i]
+            sonraki = liste[i + 1]
+
+            if match.get("datetime") is None or match["datetime"] <= now:
+                continue
+
+            onceki_uygun = onceki.get("result") in ("2/1", "1/2")
+            sonraki_uygun = sonraki.get("result") in ("2/1", "1/2")
+            match_id = match["id"]
+
+            if match_id not in aday_haritasi:
+                aday_haritasi[match_id] = {
+                    **match,
+                    "aralik_yakinlik": 0,
+                    "aralik_kontrol": 0,
+                    "aralik_detay": []
+                }
+
+            aday = aday_haritasi[match_id]
+            aday["aralik_kontrol"] += 2
+            aday["aralik_yakinlik"] += int(onceki_uygun) + int(sonraki_uygun)
+            aday["aralik_detay"].append(
+                f"{liste_adi}: önceki {onceki.get('name', '—')} "
+                f"({onceki.get('result') or 'sonuç yok'}) "
+                f"{'✅' if onceki_uygun else '❌'} | "
+                f"sonraki {sonraki.get('name', '—')} "
+                f"({sonraki.get('result') or 'sonuç yok'}) "
+                f"{'✅' if sonraki_uygun else '❌'}"
+            )
+
+    adaylar = list(aday_haritasi.values())
+    adaylar.sort(
+        key=lambda m: (
+            -m["aralik_yakinlik"],
+            -(m["aralik_yakinlik"] / m["aralik_kontrol"]),
+            m["datetime"]
+        )
+    )
+    return adaylar
+
+
 async def mesaj_gonder(update, lines):
     mesaj = "\n".join(lines)
 
@@ -1293,9 +1340,35 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
 
     if not bulunanlar:
-        await update.message.reply_text(
-            "🔍 TAM ARALIĞI DOLDURAN BAŞLAMAMIŞ MAÇ BULUNAMADI."
+        en_yakinlar = aralik_en_yakin_adayi_bul(
+            [("Gece", saat), ("Saat", saat07), ("Lig", lig)],
+            now
         )
+
+        if not en_yakinlar:
+            await update.message.reply_text(
+                "Bugün tam aralık eşleşmesi yok; en yakın aday da bulunamadı."
+            )
+            return
+
+        en_yakin = en_yakinlar[0]
+        saat_sira = gunluk_sira_haritasi(saat)
+        saat07_sira = gunluk_sira_haritasi(saat07)
+        lig_sira = {m["id"]: i for i, m in enumerate(lig, 1)}
+
+        await mesaj_gonder(update, [
+            "🔍 BUGÜN TAM ARALIK EŞLEŞMESİ YOK.",
+            "📌 KRİTERE EN YAKIN ADAY",
+            f"🏟 {en_yakin['name']}",
+            f"📅 {en_yakin['date']}  🕒 {en_yakin['time']}",
+            f"🌙 Gece sırası: {saat_sira.get(en_yakin['id'], '-')}",
+            f"⏱ Saat sırası: {saat07_sira.get(en_yakin['id'], '-')}",
+            f"🏆 Lig sırası: {lig_sira.get(en_yakin['id'], '-')}",
+            f"🎯 Yakınlık: {en_yakin['aralik_yakinlik']}/{en_yakin['aralik_kontrol']} komşu maç şartı karşılandı.",
+            "🔎 Kontrol:",
+            *en_yakin["aralik_detay"],
+            "⚠️ Bu maç tam eşleşme değildir; yalnızca en yakın adaydır."
+        ])
         return
 
     saat_sira = gunluk_sira_haritasi(saat)

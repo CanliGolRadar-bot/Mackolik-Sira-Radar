@@ -642,17 +642,33 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 })
 
         if not bulunanlar:
-            if not yakin_adaylar:
+            if yakin_adaylar:
+                en_yakin = min(
+                    yakin_adaylar,
+                    key=lambda item: (item["uzaklik"], item["time"])
+                )
+            elif events:
+                # Oran alanları okunamasa bile kullanıcıya en yakın
+                # başlamamış karşılaşmayı göster; boş sonuçla dönme.
+                event = min(events, key=lambda item: item["d"])
+                en_yakin = {
+                    "home": event.get("hn") or "Ev sahibi",
+                    "away": event.get("an") or "Deplasman",
+                    "league": event.get("cn") or "",
+                    "time": datetime.fromtimestamp(
+                        event["d"], tz=ZoneInfo("UTC")
+                    ).astimezone(ISTANBUL),
+                    "kg": None,
+                    "label": "Çifte Şans",
+                    "value": None,
+                    "uzaklik": None,
+                }
+            else:
                 await update.message.reply_text(
                     "🔎 ÇİFTE ŞANS RADAR\\n\\n"
-                    "Gösterilecek oranı bulunan başlamamış maç yok."
+                    "İddaa'da şu an başlamamış karşılaşma listelenmiyor."
                 )
                 return
-
-            en_yakin = min(
-                yakin_adaylar,
-                key=lambda item: (item["uzaklik"], item["time"])
-            )
             lines = [
                 "🔎 ÇİFTE ŞANS RADAR",
                 "Tam eşleşme bulunamadı — en yakın örnek:",
@@ -661,9 +677,11 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🏆 {en_yakin['league']}",
                 f"📅 {en_yakin['time'].strftime('%d.%m.%Y')} "
                 f"🕒 {en_yakin['time'].strftime('%H:%M')}",
-                f"KG Yok: {en_yakin['kg']:.2f}",
-                f"{en_yakin['label']}: {en_yakin['value']:.2f}",
-                f"1.90 eşiğine toplam uzaklık: {en_yakin['uzaklik']:.2f}",
+                f"KG Yok: {en_yakin['kg']:.2f}" if en_yakin["kg"] is not None else "KG Yok: oran verisi alınamadı",
+                f"{en_yakin['label']}: {en_yakin['value']:.2f}" if en_yakin["value"] is not None else "Çifte Şans: oran verisi alınamadı",
+            ]
+            if en_yakin["uzaklik"] is not None:
+                lines.append(f"1.90 eşiğine toplam uzaklık: {en_yakin['uzaklik']:.2f}")
             ]
             await mesaj_gonder(update, lines)
             return

@@ -197,8 +197,7 @@ def mackolik_verisini_cek(tarih):
         def skor_ayir(value):
             if value is None:
                 return None, None
-            parcalar = str(value).strip().replace(":", "-").split("-", 1)
-            if len(parcalar) != 2:
+            parcalar = str(value).strip().replace(":", "-").split("-", 1)            if len(parcalar) != 2:
                 return None, None
             try:
                 return int(parcalar[0]), int(parcalar[1])
@@ -397,8 +396,7 @@ def mackolik_listeleri():
             "saat07_sira": saat07_sira.get(match["id"], "-")
         })
 
-    return (
-        toplam,
+    return (        toplam,
         iddaa_total,
         lig,
         saat,
@@ -488,6 +486,45 @@ def aralik_en_yakin_adayi_bul(listeler, now):
         )
     )
     return adaylar
+
+
+def en_yakin_siralama_adayi(lig, saat, saat07, now):
+    """Başlamamış maçlar içinde üç sıra arasındaki yakınlığı ölçer."""
+    maps = {
+        "Lig": {m["id"]: i for i, m in enumerate(lig, 1)},
+        "Gece": gunluk_sira_haritasi(saat),
+        "Saat": gunluk_sira_haritasi(saat07),
+    }
+    adaylar = []
+    for match in lig:
+        dt = match.get("datetime")
+        if dt is None or dt <= now:
+            continue
+        values = [maps[name].get(match["id"]) for name in ("Lig", "Gece", "Saat")]
+        values = [v for v in values if isinstance(v, int)]
+        if len(values) < 2:
+            continue
+        farklar = [abs(values[i] - values[j]) for i in range(len(values)) for j in range(i + 1, len(values))]
+        adaylar.append((min(farklar), sum(farklar), dt, match,
+                        maps["Lig"].get(match["id"], "-"),
+                        maps["Gece"].get(match["id"], "-"),
+                        maps["Saat"].get(match["id"], "-"), farklar))
+    return min(adaylar, key=lambda x: (x[0], x[1], x[2])) if adaylar else None
+
+
+def yakin_aday_satirlari(baslik, aday):
+    if not aday:
+        return [baslik, "📌 En yakın başlamamış aday bulunamadı."]
+    _, toplam_fark, dt, match, lig_no, gece_no, saat_no, farklar = aday
+    return [
+        baslik, "📌 KRİTERE EN YAKIN ADAY",
+        f"🏟 {match['name']}", f"🏆 {match.get('league') or 'Lig'}",
+        f"📅 {dt.strftime('%d.%m.%Y')}  🕒 {dt.strftime('%H:%M')}",
+        f"🏆 Lig sırası: {lig_no}", f"🌙 Gece sırası: {gece_no}",
+        f"⏱ Saat sırası: {saat_no}",
+        f"🎯 Sıra farkları: {', '.join(map(str, farklar))} | toplam fark: {toplam_fark}",
+        "⚠️ Bu maç tam eşleşme değildir; en yakın adaydır."
+    ]
 
 
 async def mesaj_gonder(update, lines):
@@ -597,8 +634,7 @@ def iddaa_cs_oranlari(markets):
                 continue
             option_name = normalize(option.get("n"))
             odd = oran_float(option.get("odd"))
-            if odd is None:
-                continue
+            if odd is None:                continue
 
             if option_name in ("1x", "1beraberlik", "beraberlik1"):
                 cs1 = odd
@@ -686,7 +722,8 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if available else "1.90 hedefine fark: Hesaplanamadı"
             )
             lines = [
-                "🔎 ÇİFTE ŞANS RADAR — EN YAKIN MAÇ",
+                "🔍 BUGÜN 1.90 HEDEFİNE UYGUN ÇİFTE ŞANS EŞLEŞMESİ YOK.",
+                "📌 EN YAKIN ADAY",
                 f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
                 f"🏆 {event.get('cn') or ''}",
                 f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
@@ -797,8 +834,7 @@ def mackolik_oran_etkinliklerini_getir():
     payload = response.json()
     rows = payload.get("m") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
-        raise ValueError("Maçkolik oran yedeği maç listesi döndürmedi.")
-    now = datetime.now(ISTANBUL)
+        raise ValueError("Maçkolik oran yedeği maç listesi döndürmedi.")    now = datetime.now(ISTANBUL)
     upcoming = []
     for row in rows:
         if not isinstance(row, list) or len(row) <= 36:
@@ -938,11 +974,36 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ))
 
         if not candidates:
-            await update.message.reply_text(
-                "🔎 /EVET SONUCU\n\n"
-                "Doğru marketlerde Evet/Evet < 0-1 Gol koşulunu "
-                "sağlayan maç bulunamadı."
-            )
+            nearest = []
+            for event, ee, zero_one in results:
+                if ee is None or zero_one is None:
+                    continue
+                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                nearest.append((abs(ee - zero_one), event_time, event, ee, zero_one))
+            if nearest:
+                fark, event_time, event, ee, zero_one = min(nearest, key=lambda x: (x[0], x[1]))
+                await mesaj_gonder(update, [
+                    "🔍 BUGÜN EVET/EVET < 0-1 GOL EŞLEŞMESİ YOK.",
+                    "📌 KRİTERE EN YAKIN ADAY",
+                    f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                    f"🏆 {event.get('cn') or ''}",
+                    f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                    f"Evet/Evet: {ee:.2f}", f"0-1 Gol: {zero_one:.2f}",
+                    f"Oran farkı: {fark:.2f}",
+                    "⚠️ Koşul sağlanmadı; bu yalnızca en yakın adaydır."
+                ])
+            elif events:
+                event = min(events, key=lambda e: e["d"])
+                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                await mesaj_gonder(update, [
+                    "🔍 BUGÜN EVET/EVET EŞLEŞMESİ YOK.",
+                    "📌 ORANLARI ALINAMAYAN EN YAKIN MAÇ",
+                    f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                    f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                    "⚠️ Gerekli oranlar alınamadığı için yakınlık hesaplanamadı."
+                ])
+            else:
+                await update.message.reply_text("🔍 BUGÜN EVET/EVET EŞLEŞMESİ YOK.\nEn yakın başlamamış maç bulunamadı.")
             return
 
         fark, event_time, event, ee, zero_one = min(
@@ -997,8 +1058,7 @@ def iddaa_iy_oranlari(markets):
 
 
 async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """KG Yok ve İlk Yarı 1/2 oranlarında 2.00 hedefine en yakın maçı bulur."""
-    try:
+    """KG Yok ve İlk Yarı 1/2 oranlarında 2.00 hedefine en yakın maçı bulur."""    try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}
@@ -1056,9 +1116,19 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 logging.exception("Maçkolik /iy yedek oran taraması başarısız")
         if not candidates:
-            await update.message.reply_text(
-                "🔎 /İY SONUCU\n\nOran verisi bulunan başlamamış maç yok."
-            )
+            if events:
+                event = min(events, key=lambda e: e["d"])
+                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                await mesaj_gonder(update, [
+                    "🔍 BUGÜN /İY ORAN EŞLEŞMESİ YOK.",
+                    "📌 ORANLARI ALINAMAYAN EN YAKIN MAÇ",
+                    f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                    f"🏆 {event.get('cn') or ''}",
+                    f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                    "⚠️ Gerekli oranlar alınamadığı için yakınlık hesaplanamadı."
+                ])
+            else:
+                await update.message.reply_text("🔍 BUGÜN /İY ORAN EŞLEŞMESİ YOK.\\nEn yakın başlamamış maç bulunamadı.")
             return
 
         distance, event_time, event, kg, label, odd = min(
@@ -1183,9 +1253,19 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 logging.exception("Maçkolik /ms yedek oran taraması başarısız")
         if not candidates:
-            await update.message.reply_text(
-                "🔎 /MS SONUCU\n\nOran verisi bulunan başlamamış maç yok."
-            )
+            if events:
+                event = min(events, key=lambda e: e["d"])
+                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                await mesaj_gonder(update, [
+                    "🔍 BUGÜN /MS ORAN EŞLEŞMESİ YOK.",
+                    "📌 ORANLARI ALINAMAYAN EN YAKIN MAÇ",
+                    f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                    f"🏆 {event.get('cn') or ''}",
+                    f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                    "⚠️ Gerekli oranlar alınamadığı için yakınlık hesaplanamadı."
+                ])
+            else:
+                await update.message.reply_text("🔍 BUGÜN /MS ORAN EŞLEŞMESİ YOK.\\nEn yakın başlamamış maç bulunamadı.")
             return
 
         difference, event_time, event, ms_label, ms_odd, iy_label, iy_odd = min(
@@ -1197,8 +1277,7 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🏆 {event.get('cn') or ''}",
             f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
             f"{ms_label}: {ms_odd:.2f}",
-            f"{iy_label}: {iy_odd:.2f}",
-            f"İki oran arasındaki fark: {difference:.2f}"
+            f"{iy_label}: {iy_odd:.2f}",            f"İki oran arasındaki fark: {difference:.2f}"
         ]
         await mesaj_gonder(update, lines)
     except Exception:
@@ -1285,9 +1364,10 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
 
     if not maclar:
-        await update.message.reply_text(
-            "Bugün 2/1 veya 1/2 biten maç bulunamadı."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN 2/1 VEYA 1/2 BİTEN MAÇ YOK.",
+            en_yakin_siralama_adayi(lig, saat, saat07, now)
+        ))
         return
 
     lines = [
@@ -1397,8 +1477,7 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for no, match in enumerate(sirali_maclar, 1):
         lines.append(
             f"{no}. 🏟 {match['name']}\n"
-            f"📅 {match['date']}  🕒 {match['time']}\n"
-            f"🌙 Gece sırası: {match['saat_sira']}\n"
+            f"📅 {match['date']}  🕒 {match['time']}\n"            f"🌙 Gece sırası: {match['saat_sira']}\n"
             f"⏱ Saat sırası: {match['saat07_sira']}\n"
             f"🏆 Lig sırası: {match['lig_sira']}\n"
             f"✅ Boşluklar:\n"
@@ -1459,9 +1538,10 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ))
 
     if not bulunanlar:
-        await update.message.reply_text(
-            "🔍 ÜÇ SIRALAMADAN İKİSİ EŞLEŞEN BAŞLAMAMIŞ MAÇ BULUNAMADI."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN ÜÇ SIRALAMADAN İKİSİ EŞLEŞEN MAÇ YOK.",
+            en_yakin_siralama_adayi(lig, saat, saat07, now)
+        ))
         return
 
     lines = [
@@ -1546,9 +1626,10 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 kullanilan.add(pair_key)
 
     if not bulunan_ciftler:
-        await update.message.reply_text(
-            "🔍 ÇAPRAZ SIRA EŞLEŞMESİ BULUNAMADI."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN ÇAPRAZ SIRA EŞLEŞMESİ YOK.",
+            en_yakin_siralama_adayi(lig, saat, saat07, now)
+        ))
         return
 
     lines = [
@@ -1598,7 +1679,6 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     saat07_sirali = {
         i: match for i, match in enumerate(saat07, 1)
     }
-
     # Lig sırasındaki başlamamış maçlar.
     bulunanlar = {}
 
@@ -1652,11 +1732,10 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
             })
 
     if not bulunanlar:
-        await update.message.reply_text(
-            "🔍 LİG RADAR\n\n"
-            "Gece ve Saat sıralarında tam 2 sıra farkla "
-            "eşleşen iki 2/1 veya 1/2 maç bulunamadı."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN LİG RADAR EŞLEŞMESİ YOK.",
+            en_yakin_siralama_adayi(lig_listesi, saat, saat07, now)
+        ))
         return
 
     sirali = sorted(
@@ -1718,9 +1797,10 @@ async def ters_saat_lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
             bulunanlar.append(ters_mac["name"])
 
     if not bulunanlar:
-        await update.message.reply_text(
-            "Ters Saat ve Lig sıralarında aynı sıra numarasında eşleşen maç bulunamadı."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN TERS SAAT - LİG EŞLEŞMESİ YOK.",
+            en_yakin_siralama_adayi(lig_listesi, saat, saat07, now)
+        ))
         return
 
     lines = ["🔎 TERS SAAT - LİG EŞLEŞMESİ"]
@@ -1784,11 +1864,10 @@ async def dun(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
     if not bulunanlar:
-        await update.message.reply_text(
-            "🔎 DÜNLÜK LİG RADAR\n\n"
-            "Dünkü 2/1-1/2 Lig sıralarında 2 fark bulunup "
-            "arasındaki bugünkü sırada başlamamış maç yok."
-        )
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN DÜNLÜK LİG RADAR EŞLEŞMESİ YOK.",
+            en_yakin_siralama_adayi(bugun_lig, bugun_lig, bugun_lig, now)
+        ))
         return
 
     sirali = sorted(
@@ -1797,8 +1876,7 @@ async def dun(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     lines = [
-        "🔎 DÜNLÜK LİG RADAR",
-        f"Bulunan başlamamış maç: {len(sirali)}",
+        "🔎 DÜNLÜK LİG RADAR",        f"Bulunan başlamamış maç: {len(sirali)}",
         ""
     ]
 
@@ -1887,7 +1965,10 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
             bulunanlar[match["id"]] = match
 
     if not bulunanlar:
-        await update.message.reply_text("🔎 3'LÜK RADAR: YOK")
+        await mesaj_gonder(update, yakin_aday_satirlari(
+            "🔍 BUGÜN 3'LÜK RADAR EŞLEŞMESİ YOK.",
+            en_yakin_siralama_adayi(bugun_lig, bugun_saat, bugun_saat07, now)
+        ))
         return
 
     sirali = sorted(
@@ -1997,8 +2078,7 @@ BILDIRIM_DB = os.getenv("NOTIFY_DB_PATH", "/data/notifications.sqlite3")
 
 
 def bildirim_db_hazirla():
-    klasor = os.path.dirname(BILDIRIM_DB)
-    if klasor:
+    klasor = os.path.dirname(BILDIRIM_DB)    if klasor:
         os.makedirs(klasor, exist_ok=True)
 
     with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:
@@ -2197,8 +2277,7 @@ async def bildirimleri_tara(application):
                 except Exception:
                     logging.exception(
                         "Otomatik bildirim taraması hata verdi: /%s",
-                        command
-                    )
+                        command                    )
                     continue
 
                 parcalar = bildirim_parcalari(

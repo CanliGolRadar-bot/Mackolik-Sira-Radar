@@ -761,7 +761,7 @@ def mackolik_oran_etkinliklerini_getir():
     )
     if usable:
         return usable
-    logging.warning("Maçkolik detay oranları 403/boş; Nesine bülten yedeği deneniyor.")
+    logging.warning("Maçkolik detay oranları 403/boş; yedek kaynakta kullanılabilir market bulunamadı.")
     return usable
 
 

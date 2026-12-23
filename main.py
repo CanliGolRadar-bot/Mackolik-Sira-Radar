@@ -783,7 +783,9 @@ def iddaa_evet_evet_oranlari(markets):
         # marketinden alınır. Başka marketlerdeki Evet/Evet seçenekleri
         # kesinlikle bu oranla eşleştirilmez.
         is_half_both_teams_to_score = (
-            "1 yari 2 yari karsilikli gol" in market_name
+            "1 yari" in market_name
+            and "2 yari" in market_name
+            and "karsilikli gol" in market_name
         )
 
         # 0-1 Gol yalnızca "Toplam Gol Aralığı" marketinden alınır.

@@ -766,51 +766,59 @@ def mackolik_oran_etkinliklerini_getir():
 
 
 def iddaa_evet_evet_oranlari(markets):
-    """İY/2Y karşılıklı gol Evet/Evet ve toplam gol 0-1 seçeneklerini koddan okur."""
+    """Yalnızca doğru İY/2Y KG ve Toplam Gol Aralığı marketlerini okur."""
     evet_evet = None
     sifir_bir = None
+
     for market in markets or []:
         if not isinstance(market, dict):
             continue
+
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
         options = market.get("o") or market.get("options") or []
         if not isinstance(options, list):
             continue
-        option_names = {
-            iddaa_metin_normalize(
-                option.get("n") or option.get("name") or option.get("label")
-            ).replace(" ", "")
-            for option in options if isinstance(option, dict)
-        }
-        has_23 = any(name.startswith("23") for name in option_names)
-        has_45 = any(name.startswith("45") for name in option_names)
-        has_6 = any(name.startswith("6") for name in option_names)
-        is_total_goal_range = (
-            has_23 and has_45 and has_6
-        ) or "toplam gol" in market_name or "gol araligi" in market_name
+
+        # Evet/Evet yalnızca "1. Yarı / 2. Yarı Karşılıklı Gol"
+        # marketinden alınır. Başka marketlerdeki Evet/Evet seçenekleri
+        # kesinlikle bu oranla eşleştirilmez.
+        is_half_both_teams_to_score = (
+            "1 yari 2 yari karsilikli gol" in market_name
+        )
+
+        # 0-1 Gol yalnızca "Toplam Gol Aralığı" marketinden alınır.
+        is_total_goal_range = "toplam gol araligi" in market_name
+
+        if not is_half_both_teams_to_score and not is_total_goal_range:
+            continue
+
         for option in options:
             if not isinstance(option, dict):
                 continue
-            name = iddaa_metin_normalize(
+
+            option_name = iddaa_metin_normalize(
                 option.get("n") or option.get("name") or option.get("label")
             ).replace(" ", "")
-            odd = oran_float(
-                option.get("odd") if option.get("odd") is not None
-                else option.get("o") if option.get("o") is not None
-                else option.get("odds")
-            )
+            odd_value = option.get("odd")
+            if odd_value is None:
+                odd_value = option.get("o")
+            if odd_value is None:
+                odd_value = option.get("odds")
+            odd = oran_float(odd_value)
+
             if odd is None or odd <= 1.0:
                 continue
-            if name in ("evetevet", "yesyes"):
+
+            if is_half_both_teams_to_score and option_name in ("evetevet", "yesyes"):
                 evet_evet = odd
-            if is_total_goal_range and (
-                name.startswith("01") or name in ("0-1", "01gol", "0ile1gol")
-            ):
+
+            if is_total_goal_range and option_name in ("01gol", "0ile1gol"):
                 sifir_bir = odd
+
     return evet_evet, sifir_bir
 
-async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Evet/Evet ile 0-1 Gol oranı birbirine en yakın olan maçı bulur."""
+async def evet(update: Update, context: ContextTypes.DEFAULT_Tasync def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Doğru İddaa marketlerinde Evet/Evet < 0-1 Gol olan en yakın maçı bulur."""
     try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
@@ -827,7 +835,12 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 detail_data = detail.get("data") or {}
-                markets = detail_data.get("m") or detail_data.get("markets") or event.get("m") or []
+                markets = (
+                    detail_data.get("m")
+                    or detail_data.get("markets")
+                    or event.get("m")
+                    or []
+                )
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
                 return event, ee, zero_one
             except Exception:
@@ -843,29 +856,23 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         candidates = []
         for event, ee, zero_one in results:
-            if ee is None or zero_one is None:
+            # İki oran da doğru isimli marketlerden gelmeli.
+            # Ayrıca Evet/Evet mutlaka 0-1 Gol oranından düşük olmalı.
+            if ee is None or zero_one is None or ee >= zero_one:
                 continue
+
             event_time = datetime.fromtimestamp(
                 event["d"], tz=ZoneInfo("UTC")
             ).astimezone(ISTANBUL)
             candidates.append((
-                abs(ee - zero_one), event_time, event, ee, zero_one
+                zero_one - ee, event_time, event, ee, zero_one
             ))
 
         if not candidates:
-            try:
-                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
-                for event in fallback_events:
-                    ee, zero_one = iddaa_evet_evet_oranlari(event.get("m") or [])
-                    if ee is None or zero_one is None:
-                        continue
-                    event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
-                    candidates.append((abs(ee - zero_one), event_time, event, ee, zero_one))
-            except Exception:
-                logging.exception("Maçkolik /evet yedek oran taraması başarısız")
-        if not candidates:
             await update.message.reply_text(
-                "🔎 /EVET SONUCU\n\nOran verisi bulunan başlamamış maç yok."
+                "🔎 /EVET SONUCU\n\n"
+                "Doğru marketlerde Evet/Evet < 0-1 Gol koşulunu "
+                "sağlayan maç bulunamadı."
             )
             return
 
@@ -885,9 +892,7 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         logging.exception("İddaa.com /evet oran taraması başarısız")
         await update.message.reply_text("HATA")
-
-def iddaa_iy_oranlari(markets):
-    """KG Yok (t=2, st=89) ve İlk Yarı Sonucu (t=2, st=88) oranları."""
+ İlk Yarı Sonucu (t=2, st=88) oranları."""
     kg_yok = None
     ilk_yari_1 = None
     ilk_yari_2 = None

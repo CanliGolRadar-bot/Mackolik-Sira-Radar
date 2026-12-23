@@ -591,13 +591,12 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if error or kg is None:
                 continue
 
-            uygun = []
-            for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2)):
-                if value is None:
-                    continue
-                fark = abs(kg - value)
-                if fark <= 0.0200001:
-                    uygun.append((label, value, fark))
+            # Tek koşul: KG Yok ve en az bir Çifte Şans oranı 1.90'ın üzerinde.
+            uygun = [
+                (label, value)
+                for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2))
+                if value is not None and kg > 1.90 and value > 1.90
+            ]
 
             if not uygun:
                 continue
@@ -626,7 +625,7 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines = [
             "🎯 İDDAA.COM ÇİFTE ŞANS RADAR",
             f"Bulunan maç: {len(bulunanlar)}",
-            "Koşul: KG Yok ile ÇŞ1 veya ÇŞ2 oran farkı ≤ 0.02",
+            "Koşul: KG Yok ve ÇŞ1 veya ÇŞ2 oranı ayrı ayrı 1.90 üstü",
             ""
         ]
         for no, item in enumerate(bulunanlar, 1):
@@ -637,10 +636,8 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🕒 {item['time'].strftime('%H:%M')}\n"
                 f"KG Yok: {item['kg']:.2f}"
             )
-            for label, value, fark in item["eslesmeler"]:
-                lines.append(
-                    f"{label}: {value:.2f} (Fark: {fark:.2f})"
-                )
+            for label, value in item["eslesmeler"]:
+                lines.append(f"{label}: {value:.2f}")
 
         await mesaj_gonder(update, lines)
 

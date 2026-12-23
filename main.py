@@ -1198,9 +1198,12 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     total, iddaa_total, lig, saat, saat07, maclar, now = result
 
-    # Z Raporu ile aynı hesap: Saat listesinin sondan başa sıra numarası.
-    ters_saat_sira = {
+    # Gece tüm günün sırasıdır; Saat 07:00'dan başlayan alt listedir.
+    ters_gece_sira = {
         m["id"]: i for i, m in enumerate(reversed(saat), 1)
+    }
+    ters_saat_sira = {
+        m["id"]: i for i, m in enumerate(reversed(saat07), 1)
     }
     ters_lig_sira = {
         m["id"]: i for i, m in enumerate(reversed(lig), 1)
@@ -1223,9 +1226,10 @@ async def adaylar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
             f"🔄 HT/FT: {match['result']}\n"
-            f"⏱ Saat sırası: {match['saat_sira']}\n"
-            f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
-            f"🔄 Ters Saat sırası: {ters_saat_sira.get(match['id'], '-')}\n"
+            f"🌙 Gece sırası: {match['saat_sira']}\n"
+            f"⏱ Saat sırası: {match['saat07_sira']}\n"
+            f"🔄 Ters Gece sırası: {ters_gece_sira.get(match['id'], '-')}\n"
+            f"↩️ Ters Saat sırası: {ters_saat_sira.get(match['id'], '-')}\n"
             f"🏆 Lig sırası: {match['lig_sira']}\n"
             f"🔁 Ters Lig sırası: {ters_lig_sira.get(match['id'], '-')}"
         )
@@ -1244,8 +1248,8 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bulunanlar = {}
 
     listeler = [
-        ("Saat", saat),
-        ("Saat 07", saat07),
+        ("Gece", saat),
+        ("Saat", saat07),
         ("Lig", lig)
     ]
 
@@ -1293,8 +1297,8 @@ async def aralik(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append(
             f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
-            f"⏱ Saat sırası: {match['saat_sira']}\n"
-            f"🕖 Saat 07 sırası: {match['saat07_sira']}\n"
+            f"🌙 Gece sırası: {match['saat_sira']}\n"
+            f"⏱ Saat sırası: {match['saat07_sira']}\n"
             f"🏆 Lig sırası: {match['lig_sira']}\n"
             f"✅ Boşluklar:\n"
             f"{chr(10).join(match['araliklar'])}"
@@ -1334,15 +1338,15 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if sira_lig is not None and sira_saat is not None:
             if sira_lig == sira_saat:
-                eslesenler.append("Lig = Saat")
+                eslesenler.append("Lig = Gece")
 
         if sira_lig is not None and sira_saat07 is not None:
             if sira_lig == sira_saat07:
-                eslesenler.append("Lig = Saat 07")
+                eslesenler.append("Lig = Saat")
 
         if sira_saat is not None and sira_saat07 is not None:
             if sira_saat == sira_saat07:
-                eslesenler.append("Saat = Saat 07")
+                eslesenler.append("Gece = Saat")
 
         if eslesenler:
             bulunanlar.append((
@@ -1370,8 +1374,8 @@ async def eslesme(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"{no}. 🏟 {match['name']}\n"
             f"📅 {match['date']}  🕒 {match['time']}\n"
             f"🏆 Lig sırası: {lig_no}\n"
-            f"⏱ Saat sırası: {saat_no}\n"
-            f"🕖 Saat 07 sırası: {saat07_no}\n"
+            f"🌙 Gece sırası: {saat_no}\n"
+            f"⏱ Saat sırası: {saat07_no}\n"
             f"✅ Eşleşme: {', '.join(eslesenler)}"
         )
 
@@ -1458,15 +1462,15 @@ async def ikili(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         lines.append(
             f"{no}. 🔗 EŞLEŞME\n\n"
-            f"🕖 SAAT 07 MAÇI\n"
+            f"⏱ SAAT MAÇI (07:00–23:59)\n"
             f"🏟 {a['name']}\n"
             f"📅 {a['date']}  🕒 {a['time']}\n"
-            f"🕖 Saat 07 sırası: {cift['saat07_sira']}\n"
+            f"⏱ Saat sırası: {cift['saat07_sira']}\n"
             f"🏆 Lig sırası: {cift['saat07_mac_lig_sira']}\n\n"
             f"🏆 LİG MAÇI\n"
             f"🏟 {b['name']}\n"
             f"📅 {b['date']}  🕒 {b['time']}\n"
-            f"🕖 Saat 07 sırası: {cift['lig_mac_saat07_sira']}\n"
+            f"⏱ Saat sırası: {cift['lig_mac_saat07_sira']}\n"
             f"🏆 Lig sırası: {cift['lig_sira']}\n\n"
             f"✅ Çapraz eşleşme: "
             f"{cift['saat07_sira']} = {cift['lig_sira']} | "
@@ -1549,7 +1553,7 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not bulunanlar:
         await update.message.reply_text(
             "🔍 LİG RADAR\n\n"
-            "Saat ve Saat 07 sıralarında tam 2 sıra farkla "
+            "Gece ve Saat sıralarında tam 2 sıra farkla "
             "eşleşen iki 2/1 veya 1/2 maç bulunamadı."
         )
         return
@@ -1602,7 +1606,7 @@ async def ters_saat_lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total, iddaa_total, lig_listesi, saat, saat07, adaylar, now = result
     bulunanlar = []
 
-    for ters_mac, lig_mac in zip(reversed(saat), lig_listesi):
+    for ters_mac, lig_mac in zip(reversed(saat07), lig_listesi):
         # Yalnızca henüz başlamamış maçlar aday olabilir.
         # Tamamlanmış/başlamış maçlar ters sıra eşleşmesi olarak gösterilmez.
         if (
@@ -1740,8 +1744,8 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bugun_lig, bugun_saat, bugun_saat07 = siralamalari_olustur(bugun_maclar)
 
     gunluk_listeler = {
-        "Saat": (iki_gun_saat, dun_saat, bugun_saat),
-        "Saat 07": (iki_gun_saat07, dun_saat07, bugun_saat07),
+        "Gece": (iki_gun_saat, dun_saat, bugun_saat),
+        "Saat": (iki_gun_saat07, dun_saat07, bugun_saat07),
         "Lig": (iki_gun_lig, dun_lig, bugun_lig),
     }
 
@@ -1819,26 +1823,25 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
             lig, saat, _ = siralamalari_olustur(maclar)
 
-            # Saat: 00:00'dan gün sonuna kadar kesintisiz sıra.
-            # Gündüz: 07:00'dan başlayan, kendi içinde 1'den numaralanan sıra.
-            saat07 = [m for m in saat if m["datetime"].hour >= 7]
+            # Gece: 00:00–23:59 arasındaki bütün maçlar.
+            # Saat: 07:00–23:59 aralığındaki maçlar; kendi içinde 1'den başlar.
+            gece = saat
+            saat07 = [m for m in gece if m["datetime"].hour >= 7]
 
             duz_haritalar = {
                 "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
-                "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "gunduz": {m["id"]: i for i, m in enumerate(saat07, 1)}
+                "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
+                "saat": {m["id"]: i for i, m in enumerate(saat07, 1)}
             }
             ters_haritalar = {
                 "saat": {
-                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
+                    m["id"]: i for i, m in enumerate(reversed(saat07), 1)
+                },
+                "gece": {
+                    m["id"]: i for i, m in enumerate(reversed(gece), 1)
                 },
                 "lig": {
                     m["id"]: i for i, m in enumerate(reversed(lig), 1)
-                },
-                # Gece ters sıra: günün sonundan (23:59) geriye doğru,
-                # o günün tüm maçları üzerinden sayılır.
-                "gece": {
-                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
                 }
             }
 
@@ -1846,7 +1849,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 match for match in maclar
                 if match["result"] in ("2/1", "1/2")
             ]
-            gunduz_sonuclari = [
+            saat_sonuclari = [
                 match for match in sonuc_maclari
                 if match["datetime"].hour >= 7
             ]
@@ -1864,12 +1867,12 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "🔵 DÜZ",
                 f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
                 f"🔵 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
-                f"🔵 Saat: {siralar_yaz(duz_haritalar['saat'], sonuc_maclari)}",
-                f"🟢 Gündüz: {siralar_yaz(duz_haritalar['gunduz'], gunduz_sonuclari)}",
+                f"🌙 Gece: {siralar_yaz(duz_haritalar['gece'], sonuc_maclari)}",
+                f"🔵 Saat: {siralar_yaz(duz_haritalar['saat'], saat_sonuclari)}",
                 "",
                 "🟠 TERS",
-                f"🟠 Ters Saat: {siralar_yaz(ters_haritalar['saat'], sonuc_maclari)}",
-                f"🟠 Ters Gece: {siralar_yaz(ters_haritalar['gece'], gece_sonuclari)}",
+                f"🟠 Ters Saat: {siralar_yaz(ters_haritalar['saat'], saat_sonuclari)}",
+                f"🟠 Ters Gece: {siralar_yaz(ters_haritalar['gece'], sonuc_maclari)}",
                 f"🔴 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
                 ""
             ])

@@ -682,7 +682,6 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
             if en_yakin["uzaklik"] is not None:
                 lines.append(f"1.90 eşiğine toplam uzaklık: {en_yakin['uzaklik']:.2f}")
-            ]
             await mesaj_gonder(update, lines)
             return
 

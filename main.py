@@ -635,7 +635,8 @@ def iddaa_cs_oranlari(markets):
                 continue
             option_name = normalize(option.get("n"))
             odd = oran_float(option.get("odd"))
-            if odd is None:                continue
+            if odd is None:
+                continue
 
             if option_name in ("1x", "1beraberlik", "beraberlik1"):
                 cs1 = odd
@@ -1060,7 +1061,8 @@ def iddaa_iy_oranlari(markets):
 
 
 async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """KG Yok ve İlk Yarı 1/2 oranlarında 2.00 hedefine en yakın maçı bulur."""    try:
+    """KG Yok ve İlk Yarı 1/2 oranlarında 2.00 hedefine en yakın maçı bulur."""
+    try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}

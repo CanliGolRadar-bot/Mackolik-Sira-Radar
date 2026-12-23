@@ -309,17 +309,8 @@ def mackolik_snapshot_kaydet(tarih, total, maclar):
 
 
 def maclari_getir(tarih):
-    # Komutlardan Maçkolik'e istek atılmaz. Yalnızca sabitlenmiş
-    # Salı/Cuma görüntüsü okunur; başka tarihler için veri çekilmez.
-    snapshot = mackolik_snapshot_oku()
-    if snapshot is None:
-        raise RuntimeError("Henüz Salı/Cuma 00:00 Maçkolik kaydı alınmadı.")
-
-    anchor_date, total, maclar = snapshot
-    if tarih != anchor_date:
-        return 0, []
-
-    return total, maclar
+    # İstenen günün sırası her çağrıda Maçkolik'ten güncel çekilir.
+    return mackolik_verisini_cek(tarih)
 
 
 async def sabit_sira_guncelle(context: ContextTypes.DEFAULT_TYPE):
@@ -381,11 +372,8 @@ def gunluk_sira_haritasi(liste):
 
 def mackolik_listeleri():
     now = datetime.now(ISTANBUL)
-
-    snapshot = mackolik_snapshot_oku()
-    if snapshot is None:
-        raise RuntimeError("Henüz Salı/Cuma 00:00 Maçkolik kaydı alınmadı.")
-    _, toplam, maclar = snapshot
+    # Her komut çağrısında bugünün Maçkolik sırasını yeniden çek.
+    toplam, maclar = mackolik_verisini_cek(now.date())
     iddaa_total = sum(1 for match in maclar if match.get("iddaa") is not None)
 
     lig, saat, saat07 = siralamalari_olustur(maclar)
@@ -1142,7 +1130,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def verileri_al(update):
     try:
-        return mackolik_listeleri()
+        return await asyncio.to_thread(mackolik_listeleri)
 
     except Exception as error:
         logging.exception("Maçkolik veri hatası")
@@ -1635,8 +1623,10 @@ async def dun(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bugun = now.date()
 
     try:
-        _, dun_maclar = maclari_getir(dun)
-        _, bugun_maclar = maclari_getir(bugun)
+        (_, dun_maclar), (_, bugun_maclar) = await asyncio.gather(
+            asyncio.to_thread(maclari_getir, dun),
+            asyncio.to_thread(maclari_getir, bugun)
+        )
     except Exception as error:
         logging.exception("Dünlük radar veri hatası")
         await update.message.reply_text(
@@ -1729,9 +1719,11 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bugun = now.date()
 
     try:
-        _, iki_gun_maclar = maclari_getir(iki_gun_once)
-        _, dun_maclar = maclari_getir(dun)
-        _, bugun_maclar = maclari_getir(bugun)
+        (_, iki_gun_maclar), (_, dun_maclar), (_, bugun_maclar) = await asyncio.gather(
+            asyncio.to_thread(maclari_getir, iki_gun_once),
+            asyncio.to_thread(maclari_getir, dun),
+            asyncio.to_thread(maclari_getir, bugun)
+        )
     except Exception as error:
         logging.exception("3 günlük veri hatası")
         await update.message.reply_text(
@@ -2066,8 +2058,7 @@ async def bildirimleri_tara(application):
             if not chat_ids:
                 continue
 
-            # Önce sonuçları güncelle; ardından komutları aynı güncel veriyle tara.
-            await canli_sonuclari_sabit_siraya_isle()
+            # Her sıra komutu çalıştığı anda Maçkolik'ten güncel veriyi çeker.
 
             for command, handler in komutlar:
                 fake_update = BildirimUpdate()
@@ -2185,15 +2176,7 @@ async def bildirim_baslat(application):
     ])
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     bildirim_db_hazirla()
-    # Servis yeniden başladığında eski günün sırası kalmasın.
-    await sabit_sira_guncelle(application)
-    # Maçkolik yalnızca salı ve cuma 00:00'da tek kez alınır.
-    application.job_queue.run_daily(
-        sabit_sira_guncelle,
-        time=dt_time(hour=0, minute=0, tzinfo=ISTANBUL),
-        days=(1, 4),
-        name="mackolik_sabit_sira"
-    )
+    # Sıra sabitlenmez; komutlar çalıştıkları anda Maçkolik'ten çeker.
     application.bot_data["bildirim_task"] = asyncio.create_task(
         bildirimleri_tara(application)
     )

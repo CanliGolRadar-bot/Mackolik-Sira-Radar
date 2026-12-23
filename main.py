@@ -752,7 +752,14 @@ def mackolik_oran_etkinliklerini_getir():
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=5) as pool:
         results = list(pool.map(mackolik_mac_oranlarini_cek, upcoming))
-    return [event for event in results if event is not None]
+    usable = [event for event in results if event is not None]
+    logging.info(
+        "Maçkolik yedek oran kontrolü: feed=%s, başlamamış_iddaa=%s, "
+        "oran_sayfası_okunan=%s, market=%s",
+        len(rows), len(upcoming), len(usable),
+        sum(len(event.get("m") or []) for event in usable)
+    )
+    return usable
 
 
 def iddaa_evet_evet_oranlari(markets):
@@ -775,7 +782,7 @@ def iddaa_evet_evet_oranlari(markets):
         is_total_goal_range = (
             bool(option_names.intersection({"2-3", "2 3", "23"}))
             and bool(option_names.intersection({"4-5", "4 5", "45"}))
-            and bool(option_names.intersection({"6+", "6veustu", "6ust"}))
+            and bool(option_names.intersection({"6", "6+", "6veustu", "6ust"}))
         ) or "toplam gol" in market_name or "gol araligi" in market_name
         for option in options:
             if not isinstance(option, dict):

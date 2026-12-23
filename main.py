@@ -11,8 +11,8 @@ from datetime import datetime, timedelta, time as dt_time
 import json
 from zoneinfo import ZoneInfo
 
-from telegram import Update, BotCommand
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import Update, BotCommand, ReplyKeyboardMarkup, KeyboardButton, MenuButtonCommands
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -23,6 +23,24 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+
+MACKOLIK_MENU_KEYBOARD = ReplyKeyboardMarkup(
+    [
+        [KeyboardButton("🧪 Test · /test"), KeyboardButton("📏 Aralık · /aralik")],
+        [KeyboardButton("🔗 Eşleşme · /eslesme"), KeyboardButton("2️⃣ İkili · /2li")],
+        [KeyboardButton("3️⃣ Üçlük · /3luk"), KeyboardButton("🏆 Lig · /lig")],
+        [KeyboardButton("📅 Dün · /dun"), KeyboardButton("📊 Z Raporu · /zraporu")],
+        [KeyboardButton("🎯 CS · /cs"), KeyboardButton("⚽ Evet · /evet")],
+        [KeyboardButton("⏱️ İY · /iy"), KeyboardButton("🏁 MS · /ms")],
+        [KeyboardButton("1 · /1"), KeyboardButton("2 · /2")],
+        [KeyboardButton("3 · /3"), KeyboardButton("4 · /4")],
+        [KeyboardButton("5 · /5"), KeyboardButton("6 · /6")],
+        [KeyboardButton("7 · /7"), KeyboardButton("8 · /8")],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
+
 
 # Maçkolik mobil uygulamasının kullandığı canlı veri servisi.
 MACKOLIK_URL = "https://vd.mackolik.com/livedata"
@@ -1133,32 +1151,25 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     bildirim_db_hazirla()
     with sqlite3.connect(BILDIRIM_DB) as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO subscribers (chat_id) VALUES (?)",
-            (chat_id,)
-        )
-
+        conn.execute("INSERT OR IGNORE INTO subscribers (chat_id) VALUES (?)", (chat_id,))
     await update.message.reply_text(
-        "⚽ MACKOLİK SIRA RADAR\n\n"
-        "/test - Veri bağlantısı\n"
-        "/aralik - Tam bir sıra boşluğunu dolduran maçlar\n"
-        "/eslesme - Üç sıralamadan ikisi eşleşen maçlar\n"
-        "/3luk - Son üç günün sıralama boşlukları\n"
-        "/2li - Çapraz sıra eşleşmeleri\n"
-        "/1 - Eşleşme (/eslesme)\n"
-        "/2 - Lig (/lig)\n"
-        "/3 - 2/1 ve 1/2 adayları\n"
-        "/4 - Ters Saat - Lig eşleşmesi\n"
-        "/5 - Aralık (/aralik)\n"
-        "/6 - 2'li (/2li)\n"
-        "/7 - 3'lük (/3luk)\n"
-        "/8 - Dün (/dun)\n"
-        "/zraporu - 2/1 ve 1/2 sıra numaraları\n"
-        "/cs - KG Yok / ÇŞ1 / ÇŞ2 oran eşleşmesi\n"
-        "/evet - Evet/Evet oranı 0-1 Gol oranından düşük maçlar\n"
-        "/iy - KG Yok ve İlk Yarı 1 veya 2 oranı 2.00 üzeri maçlar\n"
-        "/ms - MS1/MS2 ile İY1/İY2 oran farkı 0.02 veya az maçlar"
+        "⚽ MACKOLİK SIRA RADAR MENÜSÜ",
+        reply_markup=MACKOLIK_MENU_KEYBOARD,
     )
+
+async def menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = (update.effective_message.text or "").strip()
+    command = text.rsplit("/", 1)[-1].split("@", 1)[0].strip()
+    actions = {
+        "test": test, "aralik": aralik, "eslesme": eslesme,
+        "2li": ikili, "3luk": uc_luk, "lig": lig, "dun": dun,
+        "zraporu": zraporu, "cs": cs, "evet": evet, "iy": iy, "ms": ms,
+        "1": eslesme, "2": lig, "3": adaylar, "4": ters_saat_lig,
+        "5": aralik, "6": ikili, "7": uc_luk, "8": dun,
+    }
+    action = actions.get(command)
+    if action:
+        await action(update, context)
 
 
 async def verileri_al(update):
@@ -2195,6 +2206,7 @@ async def bildirim_baslat(application):
         BotCommand("7", "Üçlü eşleşme"),
         BotCommand("8", "Dünkü sıra analizi"),
     ])
+    await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     bildirim_db_hazirla()
     # Servis yeniden başladığında eski günün sırası kalmasın.
     await sabit_sira_guncelle(application)
@@ -2258,6 +2270,7 @@ def main():
     application.add_handler(CommandHandler("6", ikili))
     application.add_handler(CommandHandler("7", uc_luk))
     application.add_handler(CommandHandler("8", dun))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_router))
 
     application.run_polling(drop_pending_updates=True)
 

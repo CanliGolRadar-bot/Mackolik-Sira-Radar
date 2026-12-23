@@ -1947,6 +1947,7 @@ def bildirim_parcalari(command, texts):
         "BASLAMAMIS MAC YOK",
         "UYGUN MAÇ BULUNAMADI",
         "UYGUN MAC BULUNAMADI",
+        "2/1 - 1/2 TOPLAM: 0",
     )
     if any(ifade in ust for ifade in bos_sonuc_ifadeleri):
         return []
@@ -2027,12 +2028,15 @@ async def bildirimleri_tara(application):
     # Komutların sabit sıraları Salı/Cuma kaydından, sonuçları ise
     # her taramada Maçkolik'in güncel canlı akışından gelir.
     komutlar = [
+        ("adaylar", adaylar),
         ("aralik", aralik),
         ("eslesme", eslesme),
         ("2li", ikili),
         ("3luk", uc_luk),
         ("lig", lig),
+        ("4", ters_saat_lig),
         ("dun", dun),
+        ("zraporu", zraporu),
         ("cs", cs),
         ("evet", evet),
         ("iy", iy),

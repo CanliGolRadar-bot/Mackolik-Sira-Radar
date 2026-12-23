@@ -825,18 +825,45 @@ def nesine_oran_etkinliklerini_getir():
         if match_dt is None or match_dt <= now:
             continue
         markets = []
+        market_names = {
+            1: "Maç Sonucu",
+            4: "Toplam Gol",
+            88: "İlk Yarı Sonucu",
+            89: "Karşılıklı Gol",
+            866: "İlk Yarı / İkinci Yarı Karşılıklı Gol"
+        }
+        option_names = {
+            1: {1: "1", 2: "0", 3: "2"},
+            4: {1: "0-1 Gol", 2: "2-3 Gol", 3: "4-5 Gol", 4: "6+ Gol"},
+            88: {1: "1", 2: "0", 3: "2"},
+            89: {1: "Var", 2: "Yok"},
+            866: {
+                1: "Hayır/Hayır", 2: "Evet/Hayır",
+                3: "Evet/Evet", 4: "Hayır/Evet"
+            }
+        }
         for market in item.get("MA") or []:
             if not isinstance(market, dict):
                 continue
+            try:
+                market_id = int(market.get("MTID") or 0)
+            except (TypeError, ValueError):
+                market_id = 0
             options = []
             for outcome in market.get("OCA") or []:
                 if not isinstance(outcome, dict):
                     continue
-                label = (
-                    outcome.get("N") or outcome.get("NAME")
-                    or outcome.get("ON") or outcome.get("TEXT")
-                    or outcome.get("LABEL")
-                )
+                try:
+                    outcome_id = int(outcome.get("N") or 0)
+                except (TypeError, ValueError):
+                    outcome_id = 0
+                label = option_names.get(market_id, {}).get(outcome_id)
+                if label is None:
+                    label = (
+                        outcome.get("NAME") or outcome.get("ON")
+                        or outcome.get("TEXT") or outcome.get("LABEL")
+                        or outcome.get("N")
+                    )
                 odd_value = (
                     outcome.get("O") if outcome.get("O") is not None
                     else outcome.get("ODD")
@@ -846,12 +873,10 @@ def nesine_oran_etkinliklerini_getir():
                     options.append({"n": str(label), "odd": odd})
             if options:
                 markets.append({
-                    "n": (
-                        market.get("N") or market.get("NAME")
-                        or market.get("MN") or market.get("MT")
-                        or market.get("MTID") or ""
-                    ),
-                    "market_id": market.get("MTID"),
+                    "n": market_names.get(market_id, str(market.get("NO") or "")),
+                    "t": 1 if market_id == 1 else 2,
+                    "st": market_id,
+                    "market_id": market_id,
                     "o": options
                 })
         if markets:

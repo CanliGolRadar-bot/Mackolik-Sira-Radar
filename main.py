@@ -766,7 +766,7 @@ def mackolik_oran_etkinliklerini_getir():
 
 
 def nesine_oran_etkinliklerini_getir():
-    """Maçkolik detayına erişilemezse aynı iddaa bülteninin Nesine görünümünü okur."""
+    """Nesine'nin futbol bülteninden geniş marketleri ortak yapıya çevirir."""
     url = "https://bulten.nesine.com/api/bulten/getprebultenfull"
     response = requests.get(
         url,
@@ -774,71 +774,103 @@ def nesine_oran_etkinliklerini_getir():
         headers={
             **HEADERS,
             "Origin": "https://www.nesine.com",
-            "Referer": "https://www.nesine.com/iddaa/futbol",
-            "Accept": "application/json, text/plain, */*"
+            "Referer": "https://www.nesine.com/",
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "Authorization": (
+                "Basic RDQ3MDc4RDMtNjcwQi00OUJBLTgxNUYtM0IyMjI2MTM1MTZCOkI4"
+                "MzJCQjZGLTQwMjgtNDIwNS05NjFELTg1N0QxRTZEOTk0OA=="
+            ),
+            "Accept-Encoding": "gzip, deflate, br"
         },
-        timeout=30
+        timeout=35
     )
     response.raise_for_status()
     payload = response.json()
-    data = payload.get("data") if isinstance(payload, dict) else payload
-    if isinstance(data, dict):
-        raw_events = data.get("events") or data.get("data") or []
-    else:
-        raw_events = data or []
+    bulletin = payload.get("sg") or {}
+    raw_events = bulletin.get("EA") or []
+    league_names = {
+        str(item.get("LID")): item.get("N", "")
+        for item in (bulletin.get("LA") or [])
+        if isinstance(item, dict)
+    }
     events = []
-    now = datetime.now(ISTANBUL).timestamp()
+    now = datetime.now(ISTANBUL)
     for item in raw_events:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or str(item.get("TYPE")) != "1":
             continue
-        raw_time = (
-            item.get("eventDate") or item.get("d") or item.get("startDate")
-            or item.get("startTime") or item.get("date")
-        )
-        try:
-            stamp = float(raw_time)
-            if stamp > 100000000000:
-                stamp /= 1000.0
-        except (TypeError, ValueError):
-            continue
-        if stamp <= now:
+        date_text = str(item.get("D") or "")
+        time_text = str(item.get("T") or "")
+        match_dt = None
+        for date_format in ("%d.%m.%Y", "%d/%m/%Y"):
+            for time_format in ("%H:%M", "%H:%M:%S"):
+                try:
+                    match_dt = datetime.strptime(
+                        f"{date_text} {time_text}",
+                        f"{date_format} {time_format}"
+                    ).replace(tzinfo=ISTANBUL)
+                    break
+                except ValueError:
+                    pass
+            if match_dt is not None:
+                break
+        if match_dt is None or match_dt <= now:
             continue
         markets = []
-        for market in item.get("markets") or item.get("m") or []:
+        for market in item.get("MA") or []:
             if not isinstance(market, dict):
                 continue
             options = []
-            for odd in market.get("odds") or market.get("o") or []:
-                if not isinstance(odd, dict):
+            for outcome in market.get("OCA") or []:
+                if not isinstance(outcome, dict):
                     continue
-                if str(odd.get("state", "Active")).lower() not in ("active", "1", "true"):
-                    continue
-                label = odd.get("name") or odd.get("outcomeName") or odd.get("label")
-                value = (
-                    odd.get("outcome") if odd.get("outcome") is not None
-                    else odd.get("odd") if odd.get("odd") is not None
-                    else odd.get("value")
+                label = (
+                    outcome.get("N") or outcome.get("NAME")
+                    or outcome.get("ON") or outcome.get("TEXT")
+                    or outcome.get("LABEL")
                 )
-                parsed = oran_float(value)
-                if label is not None and parsed is not None and parsed > 1.0:
-                    options.append({"n": str(label), "odd": parsed})
+                odd_value = (
+                    outcome.get("O") if outcome.get("O") is not None
+                    else outcome.get("ODD")
+                )
+                odd = oran_float(odd_value)
+                if label is not None and odd is not None and odd > 1.0:
+                    options.append({"n": str(label), "odd": odd})
             if options:
                 markets.append({
-                    "n": market.get("name") or market.get("marketName") or "",
+                    "n": (
+                        market.get("N") or market.get("NAME")
+                        or market.get("MN") or market.get("MT")
+                        or market.get("MTID") or ""
+                    ),
+                    "market_id": market.get("MTID"),
                     "o": options
                 })
         if markets:
+            league_code = str(item.get("LC") or "")
             events.append({
-                "i": str(item.get("eventId") or item.get("id") or item.get("eventCode") or ""),
-                "d": stamp,
-                "hn": item.get("homeTeamName") or item.get("homeTeam") or "",
-                "an": item.get("awayTeamName") or item.get("awayTeam") or "",
-                "cn": item.get("leagueName") or item.get("league") or "",
+                "i": str(item.get("C") or ""),
+                "d": match_dt.timestamp(),
+                "hn": item.get("HN") or "",
+                "an": item.get("AN") or "",
+                "cn": league_names.get(league_code, league_code),
                 "m": markets
             })
+    sample_market = next(
+        (market for event in raw_events if isinstance(event, dict)
+         for market in (event.get("MA") or []) if isinstance(market, dict)),
+        {}
+    )
+    sample_option = next(
+        (option for option in (sample_market.get("OCA") or [])
+         if isinstance(option, dict)),
+        {}
+    )
     logging.info(
-        "Nesine bülten yedeği: maç=%s, market=%s",
-        len(events), sum(len(event.get("m") or []) for event in events)
+        "Nesine bülten yedeği: üst_alanlar=%s, lig=%s, ham_futbol=%s, "
+        "okunan_maç=%s, örnek_market_alanları=%s, örnek_seçenek_alanları=%s",
+        list(payload.keys())[:12], len(league_names),
+        sum(1 for event in raw_events if isinstance(event, dict) and str(event.get("TYPE")) == "1"),
+        len(events), list(sample_market.keys())[:12], list(sample_option.keys())[:12]
     )
     return events
 

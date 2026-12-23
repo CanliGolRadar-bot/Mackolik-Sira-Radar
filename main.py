@@ -197,7 +197,8 @@ def mackolik_verisini_cek(tarih):
         def skor_ayir(value):
             if value is None:
                 return None, None
-            parcalar = str(value).strip().replace(":", "-").split("-", 1)            if len(parcalar) != 2:
+            parcalar = str(value).strip().replace(":", "-").split("-", 1)
+            if len(parcalar) != 2:
                 return None, None
             try:
                 return int(parcalar[0]), int(parcalar[1])

@@ -2135,6 +2135,10 @@ def bildirim_parcalari(command, texts):
 
     ust = tam_metin.upper()
     bos_sonuc_ifadeleri = (
+        "EŞLEŞMESİ YOK",
+        "ESLESMESI YOK",
+        "MAÇ YOK",
+        "MAC YOK",
         "BULUNAMADI",
         "MAÇ BULUNAMADI",
         "MAC BULUNAMADI",

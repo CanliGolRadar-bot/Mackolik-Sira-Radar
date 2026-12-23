@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 import sqlite3
 import asyncio
 import hashlib
+import re
 from contextlib import contextmanager
 
 from datetime import datetime, timedelta, time as dt_time
@@ -1991,7 +1992,21 @@ def bildirim_parcalari(command, texts):
     if any(ifade in ust for ifade in bos_sonuc_ifadeleri):
         return []
 
-    # Raporların biçimi komuta göre değişebilir; emojiye bağlı kalma.
+    # Otomatik bildirim yalnızca bugün başlayacak maç için gönderilir.
+    # Rapor içindeki ilk tarih, bildirimin ana maç tarihidir.
+    tarih_eslesmesi = re.search(r"(?<!\\d)(\\d{1,2})[./-](\\d{1,2})[./-](\\d{2,4})(?!\\d)", tam_metin)
+    if not tarih_eslesmesi:
+        return []
+    gun, ay, yil = (int(x) for x in tarih_eslesmesi.groups())
+    if yil < 100:
+        yil += 2000
+    try:
+        rapor_tarihi = datetime(yil, ay, gun).date()
+    except ValueError:
+        return []
+    if rapor_tarihi != datetime.now(ISTANBUL).date():
+        return []
+
     # Gerçek sonuç içeriği varsa bildirimi gönder.
     if "BULUNAN MAÇ: 0" in ust or "BULUNAN MAC: 0" in ust:
         return []

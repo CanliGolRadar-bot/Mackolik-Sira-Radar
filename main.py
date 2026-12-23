@@ -2028,7 +2028,6 @@ async def bildirimleri_tara(application):
     # Komutların sabit sıraları Salı/Cuma kaydından, sonuçları ise
     # her taramada Maçkolik'in güncel canlı akışından gelir.
     komutlar = [
-        ("adaylar", adaylar),
         ("aralik", aralik),
         ("eslesme", eslesme),
         ("2li", ikili),
@@ -2036,7 +2035,6 @@ async def bildirimleri_tara(application):
         ("lig", lig),
         ("4", ters_saat_lig),
         ("dun", dun),
-        ("zraporu", zraporu),
         ("cs", cs),
         ("evet", evet),
         ("iy", iy),

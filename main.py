@@ -2,6 +2,7 @@
 import os
 import logging
 from curl_cffi import requests
+from bs4 import BeautifulSoup
 import sqlite3
 import asyncio
 import hashlib
@@ -576,7 +577,7 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
-                markets = (detail.get("data") or {}).get("m")
+                markets = (detail.get("data") or {}).get("m") or (detail.get("data") or {}).get("markets")
                 if markets is None:
                     markets = event.get("m") or []
                 kg, c1, c2 = iddaa_cs_oranlari(markets)
@@ -646,68 +647,153 @@ def iddaa_metin_normalize(value):
     )
 
 
+
+def mackolik_metin_slug(value):
+    value = iddaa_metin_normalize(value)
+    return value.replace(" ", "-")
+
+
+def mackolik_mac_oranlarini_cek(row):
+    """Maçkolik maç detayındaki açılmış marketleri ortak market yapısına çevirir."""
+    try:
+        match_id = str(row[0])
+        home = str(row[2] or "")
+        away = str(row[4] or "")
+        league_data = row[36] if len(row) > 36 and isinstance(row[36], list) else []
+        league = str(league_data[9]) if len(league_data) > 9 else "Maçkolik"
+        date_text = str(row[35] or "")
+        time_text = str(row[16] or "")
+        match_dt = datetime.strptime(
+            f"{date_text} {time_text}", "%d/%m/%Y %H:%M"
+        ).replace(tzinfo=ISTANBUL)
+        slug = f"{mackolik_metin_slug(home)}-vs-{mackolik_metin_slug(away)}"
+        url = f"https://www.mackolik.com/mac/{slug}/iddaa/{match_id}"
+        response = requests.get(
+            url, impersonate="chrome120", headers=HEADERS, timeout=25
+        )
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        market_list = soup.find("ul", class_="widget-iddaa-markets__markets-list")
+        if market_list is None:
+            return None
+        headings = [
+            h.get_text(" ", strip=True)
+            for h in market_list.find_all("h2")
+        ]
+        containers = market_list.find_all(
+            "div",
+            class_="widget-base__content widget-iddaa-markets__market-content"
+        )
+        markets = []
+        for index, container in enumerate(containers):
+            title = headings[index] if index < len(headings) else ""
+            options = []
+            option_list = container.find("ul")
+            if option_list is None:
+                continue
+            for item in option_list.find_all("li"):
+                spans = [
+                    span.get_text(" ", strip=True)
+                    for span in item.find_all("span")
+                ]
+                for pos in range(0, len(spans) - 1, 2):
+                    odd = oran_float(spans[pos + 1])
+                    if odd is not None and odd > 1.0:
+                        options.append({"n": spans[pos], "odd": odd})
+            if options:
+                markets.append({"n": title, "o": options})
+        if not markets:
+            return None
+        return {
+            "i": match_id,
+            "d": match_dt.timestamp(),
+            "hn": home,
+            "an": away,
+            "cn": league,
+            "m": markets
+        }
+    except Exception:
+        logging.exception("Maçkolik yedek oran sayfası okunamadı.")
+        return None
+
+
+def mackolik_oran_etkinliklerini_getir():
+    """İddaa API oranları eşleşmezse Maçkolik'in kendi maç detayını kullanır."""
+    response = requests.get(
+        MACKOLIK_URL,
+        params={"group": 0},
+        impersonate="chrome120",
+        headers=HEADERS,
+        timeout=30
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("m") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("Maçkolik oran yedeği maç listesi döndürmedi.")
+    now = datetime.now(ISTANBUL)
+    upcoming = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) <= 36:
+            continue
+        if row[23] != 1 or row[14] in (None, 0, "0", ""):
+            continue
+        if str(row[5]) not in ("0", "12"):
+            continue
+        try:
+            dt = datetime.strptime(
+                f"{row[35]} {row[16]}", "%d/%m/%Y %H:%M"
+            ).replace(tzinfo=ISTANBUL)
+        except (TypeError, ValueError, IndexError):
+            continue
+        if dt <= now:
+            continue
+        upcoming.append(row)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(mackolik_mac_oranlarini_cek, upcoming))
+    return [event for event in results if event is not None]
+
+
 def iddaa_evet_evet_oranlari(markets):
-    """Yalnızca doğru iki İddaa marketinin açık adlarından oranları alır."""
+    """İY/2Y karşılıklı gol Evet/Evet ve toplam gol 0-1 seçeneklerini koddan okur."""
     evet_evet = None
     sifir_bir = None
-
     for market in markets or []:
         if not isinstance(market, dict):
             continue
-
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
-        compact_market = market_name.replace(" ", "")
         options = market.get("o") or market.get("options") or []
         if not isinstance(options, list):
             continue
-
-        # Evet/Evet yalnızca ilk yarı + ikinci yarı karşılıklı gol
-        # marketinden okunur. Sadece "yarı" kelimesi içeren başka
-        # marketlerin bu oranı yanlışlıkla eşleştirmesine izin verme.
-        is_ee_market = (
-            ("ilk yari" in market_name or "1 yari" in market_name
-             or "1. yari" in market_name)
-            and ("ikinci yari" in market_name or "2 yari" in market_name
-                 or "2. yari" in market_name)
-            and ("karsilikli gol" in market_name
-                 or "karsilikli gol" in compact_market)
-        )
-
-        # 0-1 Gol seçeneği yalnızca toplam gol / gol aralığı marketinden.
-        is_goal_range_market = (
-            "toplam gol" in market_name
-            or "gol araligi" in market_name
-            or "toplamgol" in compact_market
-            or "golaraligi" in compact_market
-        )
-
+        option_names = {
+            iddaa_metin_normalize(
+                option.get("n") or option.get("name") or option.get("label")
+            ).replace(" ", "")
+            for option in options if isinstance(option, dict)
+        }
+        is_total_goal_range = (
+            bool(option_names.intersection({"2-3", "2 3", "23"}))
+            and bool(option_names.intersection({"4-5", "4 5", "45"}))
+            and bool(option_names.intersection({"6+", "6veustu", "6ust"}))
+        ) or "toplam gol" in market_name or "gol araligi" in market_name
         for option in options:
             if not isinstance(option, dict):
                 continue
-            raw_name = (
-                option.get("n") if option.get("n") is not None
-                else option.get("name") if option.get("name") is not None
-                else option.get("label")
-            )
-            option_name = iddaa_metin_normalize(raw_name)
-            compact_option = option_name.replace(" ", "")
-            raw_odd = (
+            name = iddaa_metin_normalize(
+                option.get("n") or option.get("name") or option.get("label")
+            ).replace(" ", "")
+            odd = oran_float(
                 option.get("odd") if option.get("odd") is not None
                 else option.get("o") if option.get("o") is not None
                 else option.get("odds")
             )
-            odd = oran_float(raw_odd)
             if odd is None or odd <= 1.0:
                 continue
-
-            if is_ee_market and compact_option in ("evetevet", "yesyes"):
+            if name in ("evetevet", "yesyes"):
                 evet_evet = odd
-
-            if is_goal_range_market and compact_option in (
-                "01gol", "01", "0ile1gol", "0 1 gol".replace(" ", "")
-            ):
+            if is_total_goal_range and name in ("0-1", "01", "01gol", "0ile1gol"):
                 sifir_bir = odd
-
     return evet_evet, sifir_bir
 
 async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -753,6 +839,17 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ))
 
         if not candidates:
+            try:
+                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
+                for event in fallback_events:
+                    ee, zero_one = iddaa_evet_evet_oranlari(event.get("m") or [])
+                    if ee is None or zero_one is None:
+                        continue
+                    event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                    candidates.append((abs(ee - zero_one), event_time, event, ee, zero_one))
+            except Exception:
+                logging.exception("Maçkolik /evet yedek oran taraması başarısız")
+        if not candidates:
             await update.message.reply_text(
                 "🔎 /EVET SONUCU\n\nOran verisi bulunan başlamamış maç yok."
             )
@@ -776,52 +873,35 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("HATA")
 
 def iddaa_iy_oranlari(markets):
-    """KG Yok ve İlk Yarı 1/X/2 pazarlarından ilgili oranları alır."""
+    """KG Yok (t=2, st=89) ve İlk Yarı Sonucu (t=2, st=88) oranları."""
     kg_yok = None
     ilk_yari_1 = None
     ilk_yari_2 = None
-
     for market in markets or []:
         if not isinstance(market, dict):
             continue
-
+        market_type = str(market.get("t"))
+        sub_type = str(market.get("st"))
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
-        options = market.get("o") or []
-        market_type = market.get("t")
-        sub_type = market.get("st")
-
-        # KG Yok pazarı.
-        if market_type == 2 and sub_type == 89:
-            for option in options:
-                if not isinstance(option, dict):
-                    continue
-                option_name = iddaa_metin_normalize(option.get("n"))
-                if option_name in ("yok", "hayir"):
-                    kg_yok = oran_float(option.get("odd"))
-
-        # İlk yarı sonucu pazarı; maç sonucu veya ikinci yarı pazarı alınmaz.
-        is_first_half_result = (
-            ("ilk yari" in market_name or "1 yari" in market_name)
-            and any(term in market_name for term in (
-                "sonucu", "1x2", "mac sonucu", "match result"
-            ))
-        )
-        if not is_first_half_result:
-            continue
-
+        options = market.get("o") or market.get("options") or []
         for option in options:
             if not isinstance(option, dict):
                 continue
-            option_name = iddaa_metin_normalize(option.get("n"))
-            odd = oran_float(option.get("odd"))
-            if odd is None:
+            option_name = iddaa_metin_normalize(option.get("n") or option.get("name"))
+            odd = oran_float(option.get("odd") if option.get("odd") is not None else option.get("o"))
+            if odd is None or odd <= 1.0:
                 continue
-
-            if option_name in ("1", "ev sahibi"):
-                ilk_yari_1 = odd
-            elif option_name in ("2", "deplasman"):
-                ilk_yari_2 = odd
-
+            if (market_type == "2" and sub_type == "89") or "karsilikli gol" in market_name:
+                if option_name in ("yok", "hayir"):
+                    kg_yok = odd
+            if (market_type == "2" and sub_type == "88") or (
+                ("ilk yari" in market_name or "1 yari" in market_name)
+                and "sonuc" in market_name
+            ):
+                if option_name in ("1", "ev sahibi"):
+                    ilk_yari_1 = odd
+                elif option_name in ("2", "deplasman"):
+                    ilk_yari_2 = odd
     return kg_yok, ilk_yari_1, ilk_yari_2
 
 
@@ -842,7 +922,7 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
-                markets = (detail.get("data") or {}).get("m")
+                markets = (detail.get("data") or {}).get("m") or (detail.get("data") or {}).get("markets")
                 if markets is None:
                     markets = event.get("m") or []
                 kg, iy1, iy2 = iddaa_iy_oranlari(markets)
@@ -871,6 +951,20 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 candidates.append((distance, event_time, event, kg, label, odd))
 
         if not candidates:
+            try:
+                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
+                for event in fallback_events:
+                    kg, iy1, iy2 = iddaa_iy_oranlari(event.get("m") or [])
+                    if kg is None:
+                        continue
+                    for label, odd in (("İlk Yarı 1", iy1), ("İlk Yarı 2", iy2)):
+                        if odd is not None:
+                            distance = abs(kg - 2.00) + abs(odd - 2.00)
+                            event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                            candidates.append((distance, event_time, event, kg, label, odd))
+            except Exception:
+                logging.exception("Maçkolik /iy yedek oran taraması başarısız")
+        if not candidates:
             await update.message.reply_text(
                 "🔎 /İY SONUCU\n\nOran verisi bulunan başlamamış maç yok."
             )
@@ -894,59 +988,44 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("HATA")
 
 def iddaa_ms_iy_oranlari(markets):
-    """Maç Sonucu 1/2 ve İlk Yarı Sonucu 1/2 oranlarını çıkarır."""
-    ms1 = None
-    ms2 = None
-    iy1 = None
-    iy2 = None
-
+    """Maç Sonucu (t=1, st=1) ve İlk Yarı Sonucu (t=2, st=88)."""
+    ms1 = ms2 = iy1 = iy2 = None
     for market in markets or []:
         if not isinstance(market, dict):
             continue
-
+        market_type = str(market.get("t"))
+        sub_type = str(market.get("st"))
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
-        options = market.get("o") or []
-
-        is_first_half = (
-            "ilk yari" in market_name
-            or "1 yari" in market_name
+        options = market.get("o") or market.get("options") or []
+        is_half = (
+            (market_type == "2" and sub_type == "88")
+            or "ilk yari" in market_name or "1 yari" in market_name
         )
-        is_half_result = is_first_half and (
-            "sonucu" in market_name
-            or "1x2" in market_name
-            or "mac sonucu" in market_name
+        is_full = (
+            (market_type == "1" and sub_type == "1")
+            or (not is_half and (
+                "mac sonucu" in market_name or market_name in ("1x2", "match result")
+            ))
         )
-        is_full_match_result = (
-            not is_first_half
-            and (
-                "mac sonucu" in market_name
-                or market_name in ("1x2", "match result")
-            )
-        )
-
-        if not is_half_result and not is_full_match_result:
+        if not is_half and not is_full:
             continue
-
         for option in options:
             if not isinstance(option, dict):
                 continue
-
-            option_name = iddaa_metin_normalize(option.get("n"))
-            odd = oran_float(option.get("odd"))
-            if odd is None:
+            name = iddaa_metin_normalize(option.get("n") or option.get("name"))
+            odd = oran_float(option.get("odd") if option.get("odd") is not None else option.get("o"))
+            if odd is None or odd <= 1.0:
                 continue
-
-            if option_name in ("1", "ev sahibi"):
-                if is_half_result:
+            if name in ("1", "ev sahibi"):
+                if is_half:
                     iy1 = odd
                 else:
                     ms1 = odd
-            elif option_name in ("2", "deplasman"):
-                if is_half_result:
+            elif name in ("2", "deplasman"):
+                if is_half:
                     iy2 = odd
                 else:
                     ms2 = odd
-
     return ms1, ms2, iy1, iy2
 
 
@@ -967,7 +1046,7 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
-                markets = (detail.get("data") or {}).get("m")
+                markets = (detail.get("data") or {}).get("m") or (detail.get("data") or {}).get("markets")
                 if markets is None:
                     markets = event.get("m") or []
                 return (event, *iddaa_ms_iy_oranlari(markets))
@@ -998,6 +1077,20 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         ms_label, ms_odd, iy_label, iy_odd
                     ))
 
+        if not candidates:
+            try:
+                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
+                for event in fallback_events:
+                    ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(event.get("m") or [])
+                    for ms_label, ms_odd in (("MS1", ms1), ("MS2", ms2)):
+                        if ms_odd is None:
+                            continue
+                        for iy_label, iy_odd in (("İY1", iy1), ("İY2", iy2)):
+                            if iy_odd is not None:
+                                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+                                candidates.append((abs(ms_odd - iy_odd), event_time, event, ms_label, ms_odd, iy_label, iy_odd))
+            except Exception:
+                logging.exception("Maçkolik /ms yedek oran taraması başarısız")
         if not candidates:
             await update.message.reply_text(
                 "🔎 /MS SONUCU\n\nOran verisi bulunan başlamamış maç yok."

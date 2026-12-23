@@ -1489,7 +1489,7 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     total, iddaa_total, lig_listesi, saat, saat07, adaylar, now = result
 
-    # Saat ve Saat 07 listelerindeki sıra numaraları.
+    # Gece tüm günlük listeyi, Saat ise 07:00 sonrası listeyi kullanır.
     saat_sirali = {
         i: match for i, match in enumerate(saat, 1)
     }
@@ -1586,7 +1586,7 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "\n🔗 KAYNAK EŞLEŞMESİ\n"
                 f"⏱ Saat {eslesme['saat_no']}: "
                 f"{a['name']} ({a['result']})\n"
-                f"🕖 Saat 07 {eslesme['saat07_no']}: "
+                f"⏱ Saat {eslesme['saat07_no']}: "
                 f"{b['name']} ({b['result']})\n"
                 f"✅ Sıra farkı: 2\n"
                 f"🎯 Hedef Lig sırası: {match['lig_sira']}"
@@ -1598,7 +1598,7 @@ async def lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def ters_saat_lig(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Ters Saat ve Lig listelerinde aynı sıra numarasındaki aynı maçı bulur."""
+    """Ters Saat (07:00 sonrası) ve Lig sırasındaki eşleşmeyi bulur."""
     result = await verileri_al(update)
     if result is None:
         return

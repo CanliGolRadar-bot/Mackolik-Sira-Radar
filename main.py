@@ -817,7 +817,7 @@ def iddaa_evet_evet_oranlari(markets):
 
     return evet_evet, sifir_bir
 
-async def evet(update: Update, context: ContextTypes.DEFAULT_Tasync def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Doğru İddaa marketlerinde Evet/Evet < 0-1 Gol olan en yakın maçı bulur."""
     try:
         payload = await asyncio.to_thread(
@@ -892,7 +892,10 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_Tasync def evet(upd
     except Exception:
         logging.exception("İddaa.com /evet oran taraması başarısız")
         await update.message.reply_text("HATA")
- İlk Yarı Sonucu (t=2, st=88) oranları."""
+
+
+def iddaa_iy_oranlari(markets):
+    """KG Yok (t=2, st=89) ve İlk Yarı Sonucu (t=2, st=88) oranları."""
     kg_yok = None
     ilk_yari_1 = None
     ilk_yari_2 = None

@@ -602,38 +602,70 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
         bulunanlar = []
+        yakin_adaylar = []
         for event, kg, c1, c2, error in results:
             if error or kg is None:
                 continue
 
-            # Tek koşul: KG Yok ve en az bir Çifte Şans oranı 1.90'ın üzerinde.
-            uygun = [
-                (label, value)
-                for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2))
-                if value is not None and kg > 1.90 and value > 1.90
-            ]
-
-            if not uygun:
-                continue
-
-            # Aynı maçta ÇŞ1 ve ÇŞ2 birlikte uyarsa tek maç kaydı altında göster.
             event_time = datetime.fromtimestamp(
                 event["d"], tz=ZoneInfo("UTC")
             ).astimezone(ISTANBUL)
-            bulunanlar.append({
+            temel = {
                 "home": event.get("hn") or "Ev sahibi",
                 "away": event.get("an") or "Deplasman",
                 "league": event.get("cn") or "",
                 "time": event_time,
                 "kg": kg,
-                "eslesmeler": uygun
-            })
+            }
+            secenekler = [
+                (label, value)
+                for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2))
+                if value is not None
+            ]
+            uygun = [
+                (label, value)
+                for label, value in secenekler
+                if kg > 1.90 and value > 1.90
+            ]
+            if uygun:
+                bulunanlar.append({**temel, "eslesmeler": uygun})
+
+            for label, value in secenekler:
+                # Eşleşme çıkmazsa KG Yok ve Çifte Şans oranlarının
+                # 1.90 eşiğine toplam uzaklığı en az olan adayı seç.
+                uzaklik = max(0.0, 1.90 - kg) + max(0.0, 1.90 - value)
+                yakin_adaylar.append({
+                    **temel,
+                    "label": label,
+                    "value": value,
+                    "uzaklik": uzaklik,
+                })
 
         if not bulunanlar:
-            await update.message.reply_text(
-                "🔎 ÇİFTE ŞANS RADAR\n\n"
-                "Koşullara uyan başlamamış maç bulunamadı."
+            if not yakin_adaylar:
+                await update.message.reply_text(
+                    "🔎 ÇİFTE ŞANS RADAR\\n\\n"
+                    "Gösterilecek oranı bulunan başlamamış maç yok."
+                )
+                return
+
+            en_yakin = min(
+                yakin_adaylar,
+                key=lambda item: (item["uzaklik"], item["time"])
             )
+            lines = [
+                "🔎 ÇİFTE ŞANS RADAR",
+                "Tam eşleşme bulunamadı — en yakın örnek:",
+                "",
+                f"🏟 {en_yakin['home']} - {en_yakin['away']}",
+                f"🏆 {en_yakin['league']}",
+                f"📅 {en_yakin['time'].strftime('%d.%m.%Y')} "
+                f"🕒 {en_yakin['time'].strftime('%H:%M')}",
+                f"KG Yok: {en_yakin['kg']:.2f}",
+                f"{en_yakin['label']}: {en_yakin['value']:.2f}",
+                f"1.90 eşiğine toplam uzaklık: {en_yakin['uzaklik']:.2f}",
+            ]
+            await mesaj_gonder(update, lines)
             return
 
         bulunanlar.sort(key=lambda item: item["time"])

@@ -494,14 +494,17 @@ def iddaa_market_adi(market):
 
 
 def iddaa_cs_oranlari(markets):
-    """
-    KG Yok: t=2, st=89, seçenek=Yok.
-    Çifte Şans: yalnızca ÇŞ 1-X (ÇŞ1) ve ÇŞ X-2 (ÇŞ2).
-    Market adı açıkça Çifte Şans olarak tanınmadan seçenek eşleştirilmez.
-    """
+    """İddaa maç detayındaki KG Yok, Çifte Şans 1-X ve X-2 oranlarını okur."""
+    import unicodedata
+
     kg_yok = None
     cs1 = None
     cs2 = None
+
+    def normalize(value):
+        value = unicodedata.normalize("NFKD", str(value or "").lower())
+        value = "".join(ch for ch in value if not unicodedata.combining(ch))
+        return "".join(ch for ch in value if ch.isalnum())
 
     for market in markets or []:
         if not isinstance(market, dict):
@@ -509,36 +512,48 @@ def iddaa_cs_oranlari(markets):
 
         market_type = market.get("t")
         sub_type = market.get("st")
-        market_name = iddaa_market_adi(market)
+        market_name = normalize(iddaa_market_adi(market))
+        options = market.get("o") or []
 
-        if market_type == 2 and sub_type == 89:
-            for option in market.get("o", []):
-                if str(option.get("n", "")).strip().lower() in ("yok", "hayır", "hayir"):
+        # İddaa'nın standart KG Yok marketi.
+        if str(market_type) == "2" and str(sub_type) == "89":
+            for option in options:
+                if not isinstance(option, dict):
+                    continue
+                option_name = normalize(option.get("n"))
+                if option_name in ("yok", "hayir"):
                     kg_yok = oran_float(option.get("odd"))
 
+        # İddaa Çifte Şans market kodu (t=1, st=2); ad/kod değişse
+        # bile 1X ve X2 seçenekleri birlikteyse marketi tanı.
+        option_names = {
+            normalize(option.get("n"))
+            for option in options if isinstance(option, dict)
+        }
+        has_double_chance_options = bool(
+            option_names.intersection({"1x", "1beraberlik", "beraberlik1"})
+            and option_names.intersection({"x2", "beraberlik2", "beraberlikx2"})
+        )
         is_double_chance = (
-            "çifte şans" in market_name
-            or "cifte sans" in market_name
-            or "double chance" in market_name
+            (str(market_type) == "1" and str(sub_type) == "2")
+            or "ciftesans" in market_name
+            or "doublechance" in market_name
+            or has_double_chance_options
         )
         if not is_double_chance:
             continue
 
-        for option in market.get("o", []):
-            name = str(option.get("n", "")).strip().lower()
-            compact = (
-                name.replace(" ", "")
-                .replace("-", "")
-                .replace("/", "")
-                .replace("_", "")
-            )
+        for option in options:
+            if not isinstance(option, dict):
+                continue
+            option_name = normalize(option.get("n"))
             odd = oran_float(option.get("odd"))
             if odd is None:
                 continue
 
-            if compact in ("1x", "1x", "10", "1beraberlik", "1vex"):
+            if option_name in ("1x", "1beraberlik", "beraberlik1"):
                 cs1 = odd
-            elif compact in ("x2", "02", "x2", "xve2", "beraberlik2"):
+            elif option_name in ("x2", "beraberlik2", "beraberlikx2"):
                 cs2 = odd
 
     return kg_yok, cs1, cs2
@@ -570,7 +585,7 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
                 )
                 markets = (detail.get("data") or {}).get("m")
-                if markets is None:
+                if not markets:
                     markets = event.get("m") or []
                 kg, c1, c2 = iddaa_cs_oranlari(markets)
                 return event, kg, c1, c2, None

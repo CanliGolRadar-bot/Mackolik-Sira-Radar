@@ -560,155 +560,79 @@ def iddaa_cs_oranlari(markets):
 
 
 async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """KG Yok ile ÇŞ1 veya ÇŞ2 oranı arasındaki 0.02 eşleşmesini bulur."""
+    """KG Yok ve Çifte Şans oranlarında 1.90 hedefine en yakın maçı bulur."""
     try:
         payload = await asyncio.to_thread(
-            iddaa_json_get,
-            f"{IDDAA_SPORTSBOOK_URL}/events",
+            iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
         now_ts = datetime.now(ISTANBUL).timestamp()
-
-        # Başlamış maçları ve başlangıç zamanı bulunmayan kayıtları ele.
         events = [
-            event for event in events
-            if isinstance(event, dict)
-            and not event.get("il")
-            and isinstance(event.get("d"), (int, float))
-            and event["d"] > now_ts
+            e for e in events if isinstance(e, dict) and not e.get("il")
+            and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
         def event_detail(event):
             try:
-                detail = iddaa_json_get(
-                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
-                )
+                detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m")
-                if not markets:
+                if markets is None:
                     markets = event.get("m") or []
                 kg, c1, c2 = iddaa_cs_oranlari(markets)
-                return event, kg, c1, c2, None
-            except Exception as error:
-                return event, None, None, None, str(error)
+                return event, kg, c1, c2
+            except Exception:
+                return event, None, None, None
 
-        # İstek sayısını ve eşzamanlı yükü sınırlı tut.
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = await loop.run_in_executor(
-                pool,
-                lambda: list(pool.map(event_detail, events))
+                pool, lambda: list(pool.map(event_detail, events))
             )
 
-        bulunanlar = []
-        yakin_adaylar = []
-        for event, kg, c1, c2, error in results:
-            if error or kg is None:
+        candidates = []
+        for event, kg, c1, c2 in results:
+            if kg is None:
                 continue
+            for label, odd in (("ÇŞ1", c1), ("ÇŞ2", c2)):
+                if odd is None:
+                    continue
+                distance = abs(kg - 1.90) + abs(odd - 1.90)
+                event_time = datetime.fromtimestamp(
+                    event["d"], tz=ZoneInfo("UTC")
+                ).astimezone(ISTANBUL)
+                candidates.append((distance, event_time, event, kg, label, odd))
 
-            event_time = datetime.fromtimestamp(
-                event["d"], tz=ZoneInfo("UTC")
-            ).astimezone(ISTANBUL)
-            temel = {
-                "home": event.get("hn") or "Ev sahibi",
-                "away": event.get("an") or "Deplasman",
-                "league": event.get("cn") or "",
-                "time": event_time,
-                "kg": kg,
-            }
-            secenekler = [
-                (label, value)
-                for label, value in (("ÇŞ1", c1), ("ÇŞ2", c2))
-                if value is not None
+        if candidates:
+            distance, event_time, event, kg, label, odd = min(
+                candidates, key=lambda x: (x[0], x[1])
+            )
+            lines = [
+                "🔎 ÇİFTE ŞANS RADAR — EN YAKIN ORAN",
+                f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                f"🏆 {event.get('cn') or ''}",
+                f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                f"KG Yok: {kg:.2f}",
+                f"{label}: {odd:.2f}",
+                f"1.90 hedefine toplam fark: {distance:.2f}"
             ]
-            uygun = [
-                (label, value)
-                for label, value in secenekler
-                if kg > 1.90 and value > 1.90
-            ]
-            if uygun:
-                bulunanlar.append({**temel, "eslesmeler": uygun})
-
-            for label, value in secenekler:
-                # Eşleşme çıkmazsa KG Yok ve Çifte Şans oranlarının
-                # 1.90 eşiğine toplam uzaklığı en az olan adayı seç.
-                uzaklik = max(0.0, 1.90 - kg) + max(0.0, 1.90 - value)
-                yakin_adaylar.append({
-                    **temel,
-                    "label": label,
-                    "value": value,
-                    "uzaklik": uzaklik,
-                })
-
-        if not bulunanlar:
-            if yakin_adaylar:
-                en_yakin = min(
-                    yakin_adaylar,
-                    key=lambda item: (item["uzaklik"], item["time"])
-                )
-            elif events:
-                # Oran alanları okunamasa bile kullanıcıya en yakın
-                # başlamamış karşılaşmayı göster; boş sonuçla dönme.
-                event = min(events, key=lambda item: item["d"])
-                en_yakin = {
-                    "home": event.get("hn") or "Ev sahibi",
-                    "away": event.get("an") or "Deplasman",
-                    "league": event.get("cn") or "",
-                    "time": datetime.fromtimestamp(
-                        event["d"], tz=ZoneInfo("UTC")
-                    ).astimezone(ISTANBUL),
-                    "kg": None,
-                    "label": "Çifte Şans",
-                    "value": None,
-                    "uzaklik": None,
-                }
-            else:
-                await update.message.reply_text(
-                    "🔎 ÇİFTE ŞANS RADAR\\n\\n"
-                    "İddaa'da şu an başlamamış karşılaşma listelenmiyor."
-                )
-                return
+        elif events:
+            event = min(events, key=lambda e: e["d"])
+            event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
             lines = [
                 "🔎 ÇİFTE ŞANS RADAR",
-                "Tam eşleşme bulunamadı — en yakın örnek:",
-                "",
-                f"🏟 {en_yakin['home']} - {en_yakin['away']}",
-                f"🏆 {en_yakin['league']}",
-                f"📅 {en_yakin['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {en_yakin['time'].strftime('%H:%M')}",
-                f"KG Yok: {en_yakin['kg']:.2f}" if en_yakin["kg"] is not None else "KG Yok: oran verisi alınamadı",
-                f"{en_yakin['label']}: {en_yakin['value']:.2f}" if en_yakin["value"] is not None else "Çifte Şans: oran verisi alınamadı",
+                "Oran verisi alınamadı — en yakın başlamamış maç:",
+                f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+                f"🏆 {event.get('cn') or ''}",
+                f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}"
             ]
-            if en_yakin["uzaklik"] is not None:
-                lines.append(f"1.90 eşiğine toplam uzaklık: {en_yakin['uzaklik']:.2f}")
-            await mesaj_gonder(update, lines)
-            return
-
-        bulunanlar.sort(key=lambda item: item["time"])
-        lines = [
-            "🎯 İDDAA.COM ÇİFTE ŞANS RADAR",
-            f"Bulunan maç: {len(bulunanlar)}",
-            "Koşul: KG Yok ve ÇŞ1 veya ÇŞ2 oranı ayrı ayrı 1.90 üstü",
-            ""
-        ]
-        for no, item in enumerate(bulunanlar, 1):
-            lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\n"
-                f"🏆 {item['league']}\n"
-                f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}\n"
-                f"KG Yok: {item['kg']:.2f}"
-            )
-            for label, value in item["eslesmeler"]:
-                lines.append(f"{label}: {value:.2f}")
-
+        else:
+            lines = ["🔎 ÇİFTE ŞANS RADAR", "Başlamamış maç bulunamadı."]
         await mesaj_gonder(update, lines)
-
-    except Exception as error:
+    except Exception:
         logging.exception("İddaa.com /cs oran taraması başarısız")
         await update.message.reply_text("HATA")
-
 
 def iddaa_metin_normalize(value):
     import unicodedata
@@ -768,37 +692,29 @@ def iddaa_evet_evet_oranlari(markets):
 
 
 async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Evet/Evet oranı 0-1 gol oranından düşük olan maçları listeler."""
-    await update.message.reply_text("🔎 İDDAA.COM Evet/Evet oranları taranıyor...")
-
+    """Evet/Evet ile 0-1 Gol oranı birbirine en yakın olan maçı bulur."""
     try:
         payload = await asyncio.to_thread(
-            iddaa_json_get,
-            f"{IDDAA_SPORTSBOOK_URL}/events",
+            iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
         now_ts = datetime.now(ISTANBUL).timestamp()
         events = [
-            event for event in events
-            if isinstance(event, dict)
-            and not event.get("il")
-            and isinstance(event.get("d"), (int, float))
-            and event["d"] > now_ts
+            e for e in events if isinstance(e, dict) and not e.get("il")
+            and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
         def event_detail(event):
             try:
-                detail = iddaa_json_get(
-                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
-                )
+                detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m")
                 if markets is None:
                     markets = event.get("m") or []
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
-                return event, ee, zero_one, None
-            except Exception as error:
-                return event, None, None, str(error)
+                return event, ee, zero_one
+            except Exception:
+                return event, None, None
 
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
@@ -807,57 +723,39 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 pool, lambda: list(pool.map(event_detail, events))
             )
 
-        bulunanlar = []
-        for event, ee, zero_one, error in results:
-            if error or ee is None or zero_one is None or ee >= zero_one:
+        candidates = []
+        for event, ee, zero_one in results:
+            if ee is None or zero_one is None:
                 continue
-
             event_time = datetime.fromtimestamp(
                 event["d"], tz=ZoneInfo("UTC")
             ).astimezone(ISTANBUL)
-            bulunanlar.append({
-                "home": event.get("hn") or "Ev sahibi",
-                "away": event.get("an") or "Deplasman",
-                "league": event.get("cn") or "",
-                "time": event_time,
-                "ee": ee,
-                "zero_one": zero_one
-            })
+            candidates.append((
+                abs(ee - zero_one), event_time, event, ee, zero_one
+            ))
 
-        bulunanlar.sort(key=lambda item: item["time"])
-        if not bulunanlar:
+        if not candidates:
             await update.message.reply_text(
-                "🔎 /EVET SONUCU\n\n"
-                "İddaa.com'da Evet/Evet oranı 0-1 Gol oranından düşük "
-                "olan maç bulunamadı."
+                "🔎 /EVET SONUCU\n\nOran verisi bulunan başlamamış maç yok."
             )
             return
 
-        lines = [
-            "🎯 İDDAA.COM /EVET RADAR",
-            f"Bulunan maç: {len(bulunanlar)}",
-            "Filtre: Evet/Evet < 0-1 Gol",
-            ""
-        ]
-        for no, item in enumerate(bulunanlar, 1):
-            lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\n"
-                f"🏆 {item['league']}\n"
-                f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}\n"
-                f"1. Yarı / 2. Yarı Karşılıklı Gol: {item['ee']:.2f}\n"
-                f"0-1 Gol: {item['zero_one']:.2f}"
-            )
-
-        await mesaj_gonder(update, lines)
-
-    except Exception as error:
-        logging.exception("İddaa.com /evet oran taraması başarısız")
-        await update.message.reply_text(
-            "❌ İDDAA.COM EVET ORAN HATASI\n\n"
-            f"{str(error)[:1200]}"
+        fark, event_time, event, ee, zero_one = min(
+            candidates, key=lambda x: (x[0], x[1])
         )
-
+        lines = [
+            "🎯 İDDAA.COM /EVET — EN YAKIN ORAN",
+            f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+            f"🏆 {event.get('cn') or ''}",
+            f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+            f"Evet/Evet: {ee:.2f}",
+            f"0-1 Gol: {zero_one:.2f}",
+            f"İki oran arasındaki fark: {fark:.2f}"
+        ]
+        await mesaj_gonder(update, lines)
+    except Exception:
+        logging.exception("İddaa.com /evet oran taraması başarısız")
+        await update.message.reply_text("HATA")
 
 def iddaa_iy_oranlari(markets):
     """KG Yok ve İlk Yarı 1/X/2 pazarlarından ilgili oranları alır."""
@@ -910,37 +808,29 @@ def iddaa_iy_oranlari(markets):
 
 
 async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """KG Yok > 2.00 ve İlk Yarı 1 veya 2 > 2.00 maçlarını listeler."""
-    await update.message.reply_text("🔎 İDDAA.COM /İY ORANLARI TARANIYOR...")
-
+    """KG Yok ve İlk Yarı 1/2 oranlarında 2.00 hedefine en yakın maçı bulur."""
     try:
         payload = await asyncio.to_thread(
-            iddaa_json_get,
-            f"{IDDAA_SPORTSBOOK_URL}/events",
+            iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
         now_ts = datetime.now(ISTANBUL).timestamp()
         events = [
-            event for event in events
-            if isinstance(event, dict)
-            and not event.get("il")
-            and isinstance(event.get("d"), (int, float))
-            and event["d"] > now_ts
+            e for e in events if isinstance(e, dict) and not e.get("il")
+            and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
         def event_detail(event):
             try:
-                detail = iddaa_json_get(
-                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
-                )
+                detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m")
                 if markets is None:
                     markets = event.get("m") or []
                 kg, iy1, iy2 = iddaa_iy_oranlari(markets)
-                return event, kg, iy1, iy2, None
-            except Exception as error:
-                return event, None, None, None, str(error)
+                return event, kg, iy1, iy2
+            except Exception:
+                return event, None, None, None
 
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
@@ -949,68 +839,41 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 pool, lambda: list(pool.map(event_detail, events))
             )
 
-        bulunanlar = []
-        for event, kg, iy1, iy2, error in results:
-            if error or kg is None or kg <= 2.00:
+        candidates = []
+        for event, kg, iy1, iy2 in results:
+            if kg is None:
                 continue
+            for label, odd in (("İlk Yarı 1", iy1), ("İlk Yarı 2", iy2)):
+                if odd is None:
+                    continue
+                distance = abs(kg - 2.00) + abs(odd - 2.00)
+                event_time = datetime.fromtimestamp(
+                    event["d"], tz=ZoneInfo("UTC")
+                ).astimezone(ISTANBUL)
+                candidates.append((distance, event_time, event, kg, label, odd))
 
-            uygun_iy = [
-                ("İlk Yarı 1", iy1),
-                ("İlk Yarı 2", iy2)
-            ]
-            uygun_iy = [
-                (label, odd) for label, odd in uygun_iy
-                if odd is not None and odd > 2.00
-            ]
-            if not uygun_iy:
-                continue
-
-            event_time = datetime.fromtimestamp(
-                event["d"], tz=ZoneInfo("UTC")
-            ).astimezone(ISTANBUL)
-
-            bulunanlar.append({
-                "home": event.get("hn") or "Ev sahibi",
-                "away": event.get("an") or "Deplasman",
-                "league": event.get("cn") or "",
-                "time": event_time,
-                "kg": kg,
-                "iy_uygunlar": uygun_iy
-            })
-
-        bulunanlar.sort(key=lambda item: item["time"])
-        if not bulunanlar:
+        if not candidates:
             await update.message.reply_text(
-                "🔎 /İY SONUCU\n\n"
-                "Koşullara uyan başlamamış maç bulunamadı."
+                "🔎 /İY SONUCU\n\nOran verisi bulunan başlamamış maç yok."
             )
             return
 
+        distance, event_time, event, kg, label, odd = min(
+            candidates, key=lambda x: (x[0], x[1])
+        )
         lines = [
-            "🎯 İDDAA.COM /İY RADAR",
-            f"Bulunan eşleşme: {len(bulunanlar)}",
-            "Koşul: KG Yok > 2.00 ve İlk Yarı 1 veya 2 > 2.00",
-            ""
+            "🎯 İDDAA.COM /İY — EN YAKIN ORAN",
+            f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+            f"🏆 {event.get('cn') or ''}",
+            f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+            f"KG Yok: {kg:.2f}",
+            f"{label}: {odd:.2f}",
+            f"2.00 hedefine toplam fark: {distance:.2f}"
         ]
-        for no, item in enumerate(bulunanlar, 1):
-            lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\n"
-                f"🏆 {item['league']}\n"
-                f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}\n"
-                f"KG Yok: {item['kg']:.2f}\n"
-                + " | ".join(
-                    f"{label}: {odd:.2f}"
-                    for label, odd in item["iy_uygunlar"]
-                )
-            )
-
         await mesaj_gonder(update, lines)
-
     except Exception:
         logging.exception("İddaa.com /iy oran taraması başarısız")
         await update.message.reply_text("HATA")
-
 
 def iddaa_ms_iy_oranlari(markets):
     """Maç Sonucu 1/2 ve İlk Yarı Sonucu 1/2 oranlarını çıkarır."""
@@ -1070,37 +933,28 @@ def iddaa_ms_iy_oranlari(markets):
 
 
 async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """MS1/MS2 ile İY1/İY2 oranları arasında en fazla 0.02 farkı bulur."""
-    await update.message.reply_text("🔎 İDDAA.COM /MS ORANLARI TARANIYOR...")
-
+    """MS1/MS2 ile İY1/İY2 oranları arasındaki farkı en düşük olan maçı bulur."""
     try:
         payload = await asyncio.to_thread(
-            iddaa_json_get,
-            f"{IDDAA_SPORTSBOOK_URL}/events",
+            iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
         now_ts = datetime.now(ISTANBUL).timestamp()
         events = [
-            event for event in events
-            if isinstance(event, dict)
-            and not event.get("il")
-            and isinstance(event.get("d"), (int, float))
-            and event["d"] > now_ts
+            e for e in events if isinstance(e, dict) and not e.get("il")
+            and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
         def event_detail(event):
             try:
-                detail = iddaa_json_get(
-                    f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}"
-                )
+                detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m")
                 if markets is None:
                     markets = event.get("m") or []
-                ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(markets)
-                return event, ms1, ms2, iy1, iy2, None
-            except Exception as error:
-                return event, None, None, None, None, str(error)
+                return (event, *iddaa_ms_iy_oranlari(markets))
+            except Exception:
+                return event, None, None, None, None
 
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
@@ -1109,75 +963,45 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 pool, lambda: list(pool.map(event_detail, events))
             )
 
-        bulunanlar = []
-        for event, ms1, ms2, iy1, iy2, error in results:
-            if error:
-                continue
-
-            ms_oranlari = [("MS1", ms1), ("MS2", ms2)]
-            iy_oranlari = [("İY1", iy1), ("İY2", iy2)]
-            eslesmeler = []
-            for ms_label, ms_odd in ms_oranlari:
+        candidates = []
+        for event, ms1, ms2, iy1, iy2 in results:
+            for ms_label, ms_odd in (("MS1", ms1), ("MS2", ms2)):
                 if ms_odd is None:
                     continue
-                for iy_label, iy_odd in iy_oranlari:
+                for iy_label, iy_odd in (("İY1", iy1), ("İY2", iy2)):
                     if iy_odd is None:
                         continue
-                    fark = abs(ms_odd - iy_odd)
-                    if fark <= 0.0200001:
-                        eslesmeler.append(
-                            (ms_label, ms_odd, iy_label, iy_odd, fark)
-                        )
+                    difference = abs(ms_odd - iy_odd)
+                    event_time = datetime.fromtimestamp(
+                        event["d"], tz=ZoneInfo("UTC")
+                    ).astimezone(ISTANBUL)
+                    candidates.append((
+                        difference, event_time, event,
+                        ms_label, ms_odd, iy_label, iy_odd
+                    ))
 
-            if not eslesmeler:
-                continue
-
-            event_time = datetime.fromtimestamp(
-                event["d"], tz=ZoneInfo("UTC")
-            ).astimezone(ISTANBUL)
-            bulunanlar.append({
-                "home": event.get("hn") or "Ev sahibi",
-                "away": event.get("an") or "Deplasman",
-                "league": event.get("cn") or "",
-                "time": event_time,
-                "eslesmeler": eslesmeler
-            })
-
-        bulunanlar.sort(key=lambda item: item["time"])
-        if not bulunanlar:
+        if not candidates:
             await update.message.reply_text(
-                "🔎 /MS SONUCU\n\n"
-                "MS1/MS2 ile İY1/İY2 oranları arasında 0.02 veya daha az "
-                "fark bulunan başlamamış maç yok."
+                "🔎 /MS SONUCU\n\nOran verisi bulunan başlamamış maç yok."
             )
             return
 
+        difference, event_time, event, ms_label, ms_odd, iy_label, iy_odd = min(
+            candidates, key=lambda x: (x[0], x[1])
+        )
         lines = [
-            "🎯 İDDAA.COM /MS RADAR",
-            f"Bulunan maç: {len(bulunanlar)}",
-            "Koşul: MS1 veya MS2 ile İY1 veya İY2 farkı ≤ 0.02",
-            ""
+            "🎯 İDDAA.COM /MS — EN YAKIN ORAN",
+            f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
+            f"🏆 {event.get('cn') or ''}",
+            f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+            f"{ms_label}: {ms_odd:.2f}",
+            f"{iy_label}: {iy_odd:.2f}",
+            f"İki oran arasındaki fark: {difference:.2f}"
         ]
-        for no, item in enumerate(bulunanlar, 1):
-            lines.append(
-                f"{no}. 🏟 {item['home']} - {item['away']}\n"
-                f"🏆 {item['league']}\n"
-                f"📅 {item['time'].strftime('%d.%m.%Y')} "
-                f"🕒 {item['time'].strftime('%H:%M')}"
-            )
-            for ms_label, ms_odd, iy_label, iy_odd, fark in item["eslesmeler"]:
-                lines.append(
-                    f"{ms_label}: {ms_odd:.2f} ↔ "
-                    f"{iy_label}: {iy_odd:.2f} "
-                    f"(Fark: {fark:.2f})"
-                )
-
         await mesaj_gonder(update, lines)
-
     except Exception:
         logging.exception("İddaa.com /ms oran taraması başarısız")
         await update.message.reply_text("HATA")
-
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id

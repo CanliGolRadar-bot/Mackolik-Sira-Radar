@@ -835,7 +835,8 @@ def mackolik_oran_etkinliklerini_getir():
     payload = response.json()
     rows = payload.get("m") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
-        raise ValueError("Maçkolik oran yedeği maç listesi döndürmedi.")    now = datetime.now(ISTANBUL)
+        raise ValueError("Maçkolik oran yedeği maç listesi döndürmedi.")
+    now = datetime.now(ISTANBUL)
     upcoming = []
     for row in rows:
         if not isinstance(row, list) or len(row) <= 36:
@@ -2079,7 +2080,8 @@ BILDIRIM_DB = os.getenv("NOTIFY_DB_PATH", "/data/notifications.sqlite3")
 
 
 def bildirim_db_hazirla():
-    klasor = os.path.dirname(BILDIRIM_DB)    if klasor:
+    klasor = os.path.dirname(BILDIRIM_DB)
+    if klasor:
         os.makedirs(klasor, exist_ok=True)
 
     with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:

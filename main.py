@@ -1460,7 +1460,7 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("🔎 3'LÜK RADAR: YOK")
         return
     bugun_haritalar = sira_haritalari_olustur(bugun_lig, bugun_gece, bugun_saat)
-    sirali = sorted((v["match"], v["turler"]) for v in bulunanlar.values(), key=lambda x: x[0]["datetime"])
+    sirali = sorted(((v["match"], v["turler"]) for v in bulunanlar.values()), key=lambda x: x[0]["datetime"])
     lines = [f"🔎 3'LÜK RADAR: VAR ({len(sirali)})", ""]
     for no, (match, turler) in enumerate(sirali, 1):
         lines.append(f"{no}. 🏟 {match['name']}\n📅 {match['date']} 🕒 {match['time']}\n{sira_bilgisi_yaz(match, bugun_haritalar)}\n📊 Eşleşen sıra türü: {', '.join(turler)}")

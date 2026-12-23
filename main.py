@@ -1822,7 +1822,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # Saat: 00:00'dan gün sonuna kadar kesintisiz sıra.
             # Gündüz: 07:00'dan başlayan, kendi içinde 1'den numaralanan sıra.
             saat07 = [m for m in saat if m["datetime"].hour >= 7]
-            gece = [m for m in saat if m["datetime"].hour < 7]
 
             duz_haritalar = {
                 "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
@@ -1836,8 +1835,10 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "lig": {
                     m["id"]: i for i, m in enumerate(reversed(lig), 1)
                 },
+                # Gece ters sıra: günün sonundan (23:59) geriye doğru,
+                # o günün tüm maçları üzerinden sayılır.
                 "gece": {
-                    m["id"]: i for i, m in enumerate(reversed(gece), 1)
+                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
                 }
             }
 
@@ -1848,10 +1849,6 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             gunduz_sonuclari = [
                 match for match in sonuc_maclari
                 if match["datetime"].hour >= 7
-            ]
-            gece_sonuclari = [
-                match for match in sonuc_maclari
-                if match["datetime"].hour < 7
             ]
 
             def siralar_yaz(harita, liste):

@@ -619,14 +619,33 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"1.90 hedefine toplam fark: {distance:.2f}"
             ]
         elif events:
-            event = min(events, key=lambda e: e["d"])
-            event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
+            # Uygun hedef adayı bulunmasa da en yakın başlamamış maçın
+            # mevcut tüm Çifte Şans/KG Yok oranlarını göster.
+            event, kg, c1, c2 = min(
+                results, key=lambda item: item[0].get("d", float("inf"))
+            )
+            event_time = datetime.fromtimestamp(
+                event["d"], tz=ZoneInfo("UTC")
+            ).astimezone(ISTANBUL)
+
+            def odds_text(value):
+                return f"{value:.2f}" if value is not None else "Alınamadı"
+
+            available = [value for value in (kg, c1, c2) if value is not None]
+            distance_text = (
+                f"1.90 hedefine toplam fark: "
+                f"{sum(abs(value - 1.90) for value in available):.2f}"
+                if available else "1.90 hedefine fark: Hesaplanamadı"
+            )
             lines = [
-                "🔎 ÇİFTE ŞANS RADAR",
-                "Oran verisi alınamadı — en yakın başlamamış maç:",
+                "🔎 ÇİFTE ŞANS RADAR — EN YAKIN MAÇ",
                 f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
                 f"🏆 {event.get('cn') or ''}",
-                f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}"
+                f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
+                f"KG Yok: {odds_text(kg)}",
+                f"ÇŞ1 (1-X): {odds_text(c1)}",
+                f"ÇŞ2 (X-2): {odds_text(c2)}",
+                distance_text
             ]
         else:
             lines = ["🔎 ÇİFTE ŞANS RADAR", "Başlamamış maç bulunamadı."]

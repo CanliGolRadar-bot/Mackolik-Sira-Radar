@@ -759,7 +759,88 @@ def mackolik_oran_etkinliklerini_getir():
         len(rows), len(upcoming), len(usable),
         sum(len(event.get("m") or []) for event in usable)
     )
-    return usable
+    if usable:
+        return usable
+    logging.warning("Maçkolik detay oranları 403/boş; Nesine bülten yedeği deneniyor.")
+    return nesine_oran_etkinliklerini_getir()
+
+
+def nesine_oran_etkinliklerini_getir():
+    """Maçkolik detayına erişilemezse aynı iddaa bülteninin Nesine görünümünü okur."""
+    url = "https://bulten.nesine.com/api/bulten/getprebultenfull"
+    response = requests.get(
+        url,
+        impersonate="chrome120",
+        headers={
+            **HEADERS,
+            "Origin": "https://www.nesine.com",
+            "Referer": "https://www.nesine.com/iddaa/futbol",
+            "Accept": "application/json, text/plain, */*"
+        },
+        timeout=30
+    )
+    response.raise_for_status()
+    payload = response.json()
+    data = payload.get("data") if isinstance(payload, dict) else payload
+    if isinstance(data, dict):
+        raw_events = data.get("events") or data.get("data") or []
+    else:
+        raw_events = data or []
+    events = []
+    now = datetime.now(ISTANBUL).timestamp()
+    for item in raw_events:
+        if not isinstance(item, dict):
+            continue
+        raw_time = (
+            item.get("eventDate") or item.get("d") or item.get("startDate")
+            or item.get("startTime") or item.get("date")
+        )
+        try:
+            stamp = float(raw_time)
+            if stamp > 100000000000:
+                stamp /= 1000.0
+        except (TypeError, ValueError):
+            continue
+        if stamp <= now:
+            continue
+        markets = []
+        for market in item.get("markets") or item.get("m") or []:
+            if not isinstance(market, dict):
+                continue
+            options = []
+            for odd in market.get("odds") or market.get("o") or []:
+                if not isinstance(odd, dict):
+                    continue
+                if str(odd.get("state", "Active")).lower() not in ("active", "1", "true"):
+                    continue
+                label = odd.get("name") or odd.get("outcomeName") or odd.get("label")
+                value = (
+                    odd.get("outcome") if odd.get("outcome") is not None
+                    else odd.get("odd") if odd.get("odd") is not None
+                    else odd.get("value")
+                )
+                parsed = oran_float(value)
+                if label is not None and parsed is not None and parsed > 1.0:
+                    options.append({"n": str(label), "odd": parsed})
+            if options:
+                markets.append({
+                    "n": market.get("name") or market.get("marketName") or "",
+                    "o": options
+                })
+        if markets:
+            events.append({
+                "i": str(item.get("eventId") or item.get("id") or item.get("eventCode") or ""),
+                "d": stamp,
+                "hn": item.get("homeTeamName") or item.get("homeTeam") or "",
+                "an": item.get("awayTeamName") or item.get("awayTeam") or "",
+                "cn": item.get("leagueName") or item.get("league") or "",
+                "m": markets
+            })
+    logging.info(
+        "Nesine bülten yedeği: maç=%s, market=%s",
+        len(events), sum(len(event.get("m") or []) for event in events)
+    )
+    return events
 
 
 def iddaa_evet_evet_oranlari(markets):
@@ -779,10 +860,11 @@ def iddaa_evet_evet_oranlari(markets):
             ).replace(" ", "")
             for option in options if isinstance(option, dict)
         }
+        has_23 = any(name.startswith("23") for name in option_names)
+        has_45 = any(name.startswith("45") for name in option_names)
+        has_6 = any(name.startswith("6") for name in option_names)
         is_total_goal_range = (
-            bool(option_names.intersection({"2-3", "2 3", "23"}))
-            and bool(option_names.intersection({"4-5", "4 5", "45"}))
-            and bool(option_names.intersection({"6", "6+", "6veustu", "6ust"}))
+            has_23 and has_45 and has_6
         ) or "toplam gol" in market_name or "gol araligi" in market_name
         for option in options:
             if not isinstance(option, dict):
@@ -799,7 +881,9 @@ def iddaa_evet_evet_oranlari(markets):
                 continue
             if name in ("evetevet", "yesyes"):
                 evet_evet = odd
-            if is_total_goal_range and name in ("0-1", "01", "01gol", "0ile1gol"):
+            if is_total_goal_range and (
+                name.startswith("01") or name in ("0-1", "01gol", "0ile1gol")
+            ):
                 sifir_bir = odd
     return evet_evet, sifir_bir
 

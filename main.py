@@ -817,17 +817,18 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
         ]
 
-        debug_logged = [False]
+        debug_logged = [0]
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 detail_data = detail.get("data") or {}
                 markets = detail_data.get("m") or detail_data.get("markets") or event.get("m") or []
                 ee, zero_one = iddaa_evet_evet_oranlari(markets)
-                if not debug_logged[0]:
-                    debug_logged[0] = True
+                if debug_logged[0] < 12:
+                    debug_logged[0] += 1
                     logging.info(
-                        "/evet market örneği: %s",
+                        "/evet market örneği event=%s: %s",
+                        event.get("i"),
                         [
                             {
                                 "t": market.get("t"),
@@ -839,7 +840,7 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                 ]
                             }
                             for market in markets if isinstance(market, dict)
-                        ][:60]
+                        ][:40]
                     )
                 return event, ee, zero_one
             except Exception:

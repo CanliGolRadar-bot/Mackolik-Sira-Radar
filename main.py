@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, time as dt_time
 import json
 from zoneinfo import ZoneInfo
 
-from telegram import Update, BotCommand, ReplyKeyboardMarkup, KeyboardButton, MenuButtonCommands
+from telegram import Update, BotCommand, ReplyKeyboardRemove, MenuButtonCommands
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 logging.basicConfig(
@@ -23,23 +23,6 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-
-MACKOLIK_MENU_KEYBOARD = ReplyKeyboardMarkup(
-    [
-        [KeyboardButton("🧪 Test · /test"), KeyboardButton("📏 Aralık · /aralik")],
-        [KeyboardButton("🔗 Eşleşme · /eslesme"), KeyboardButton("2️⃣ İkili · /2li")],
-        [KeyboardButton("3️⃣ Üçlük · /3luk"), KeyboardButton("🏆 Lig · /lig")],
-        [KeyboardButton("📅 Dün · /dun"), KeyboardButton("📊 Z Raporu · /zraporu")],
-        [KeyboardButton("🎯 CS · /cs"), KeyboardButton("⚽ Evet · /evet")],
-        [KeyboardButton("⏱️ İY · /iy"), KeyboardButton("🏁 MS · /ms")],
-        [KeyboardButton("1 · /1"), KeyboardButton("2 · /2")],
-        [KeyboardButton("3 · /3"), KeyboardButton("4 · /4")],
-        [KeyboardButton("5 · /5"), KeyboardButton("6 · /6")],
-        [KeyboardButton("7 · /7"), KeyboardButton("8 · /8")],
-    ],
-    resize_keyboard=True,
-    is_persistent=True,
-)
 
 
 # Maçkolik mobil uygulamasının kullandığı canlı veri servisi.
@@ -1154,23 +1137,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.execute("INSERT OR IGNORE INTO subscribers (chat_id) VALUES (?)", (chat_id,))
     await update.message.reply_text(
         "⚽ MACKOLİK SIRA RADAR MENÜSÜ",
-        reply_markup=MACKOLIK_MENU_KEYBOARD,
+        reply_markup=ReplyKeyboardRemove(),
     )
-
-async def menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = (update.effective_message.text or "").strip()
-    command = text.rsplit("/", 1)[-1].split("@", 1)[0].strip()
-    actions = {
-        "test": test, "aralik": aralik, "eslesme": eslesme,
-        "2li": ikili, "3luk": uc_luk, "lig": lig, "dun": dun,
-        "zraporu": zraporu, "cs": cs, "evet": evet, "iy": iy, "ms": ms,
-        "1": eslesme, "2": lig, "3": adaylar, "4": ters_saat_lig,
-        "5": aralik, "6": ikili, "7": uc_luk, "8": dun,
-    }
-    action = actions.get(command)
-    if action:
-        await action(update, context)
-
 
 async def verileri_al(update):
     try:
@@ -2270,7 +2238,6 @@ def main():
     application.add_handler(CommandHandler("6", ikili))
     application.add_handler(CommandHandler("7", uc_luk))
     application.add_handler(CommandHandler("8", dun))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_router))
 
     application.run_polling(drop_pending_updates=True)
 

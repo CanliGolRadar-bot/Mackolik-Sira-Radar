@@ -2259,6 +2259,45 @@ async def bildirimleri_tara(application):
             logging.exception("Bildirim döngüsünde beklenmeyen hata.")
 
 
+async def oran_kaynak_smoke_test():
+    """Deploy sonrası market ayrıştırıcısını ve üçüncü taraf bülten yedeğini doğrular."""
+    sample = [
+        {"n": "1. Yarı / 2. Yarı Karşılıklı Gol", "o": [
+            {"n": "Evet/Evet", "odd": 3.25},
+            {"n": "Evet/Hayır", "odd": 4.10}
+        ]},
+        {"n": "Toplam Gol", "o": [
+            {"n": "0-1 Gol", "odd": 2.15},
+            {"n": "2-3 Gol", "odd": 1.80},
+            {"n": "4-5 Gol", "odd": 3.00},
+            {"n": "6+ Gol", "odd": 8.00}
+        ]}
+    ]
+    parsed = iddaa_evet_evet_oranlari(sample)
+    logging.info("Oran ayrıştırıcı testi: Evet/Evet=%s, 0-1=%s", parsed[0], parsed[1])
+    try:
+        events = await asyncio.to_thread(nesine_oran_etkinliklerini_getir)
+        evet_count = 0
+        iy_count = 0
+        ms_count = 0
+        for event in events:
+            ee, tg = iddaa_evet_evet_oranlari(event.get("m") or [])
+            if ee is not None and tg is not None:
+                evet_count += 1
+            kg, iy1, iy2 = iddaa_iy_oranlari(event.get("m") or [])
+            if kg is not None and (iy1 is not None or iy2 is not None):
+                iy_count += 1
+            ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(event.get("m") or [])
+            if (ms1 is not None or ms2 is not None) and (iy1 is not None or iy2 is not None):
+                ms_count += 1
+        logging.info(
+            "Nesine kaynak testi: maç=%s, /evet=%s, /iy=%s, /ms=%s",
+            len(events), evet_count, iy_count, ms_count
+        )
+    except Exception:
+        logging.exception("Nesine oran kaynağı bağlantı testi başarısız.")
+
+
 async def bildirim_baslat(application):
     await application.bot.set_my_commands([
         BotCommand("start", "Botu başlat ve komutları göster"),
@@ -2288,6 +2327,9 @@ async def bildirim_baslat(application):
     # Sıra sabitlenmez; komutlar çalıştıkları anda Maçkolik'ten çeker.
     application.bot_data["bildirim_task"] = asyncio.create_task(
         bildirimleri_tara(application)
+    )
+    application.bot_data["oran_test_task"] = asyncio.create_task(
+        oran_kaynak_smoke_test()
     )
 
 

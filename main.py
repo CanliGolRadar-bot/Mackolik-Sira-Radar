@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, time as dt_time
 import json
 from zoneinfo import ZoneInfo
 
-from telegram import Update
+from telegram import Update, BotCommand
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 logging.basicConfig(
@@ -2172,6 +2172,29 @@ async def bildirimleri_tara(application):
 
 
 async def bildirim_baslat(application):
+    await application.bot.set_my_commands([
+        BotCommand("start", "Botu başlat ve komutları göster"),
+        BotCommand("test", "Maçkolik veri bağlantısını test et"),
+        BotCommand("aralik", "Tam sıra boşluğu oluşturan maçlar"),
+        BotCommand("eslesme", "Üç sıralamadan ikisi eşleşen maçlar"),
+        BotCommand("2li", "Çapraz ikili sıra eşleşmeleri"),
+        BotCommand("3luk", "Son üç günün sıra boşlukları"),
+        BotCommand("lig", "Lig bazlı sıra analizi"),
+        BotCommand("dun", "Dünkü sıra analizi"),
+        BotCommand("zraporu", "Z raporunu göster"),
+        BotCommand("cs", "CS sıra analizi"),
+        BotCommand("evet", "Evet örüntü analizi"),
+        BotCommand("iy", "İlk yarı sıra analizi"),
+        BotCommand("ms", "Maç sonu sıra analizi"),
+        BotCommand("1", "Eşleşme analizi"),
+        BotCommand("2", "Lig analizi"),
+        BotCommand("3", "2/1 ve 1/2 adayları"),
+        BotCommand("4", "Ters saat ve lig eşleşmesi"),
+        BotCommand("5", "Aralık analizi"),
+        BotCommand("6", "İkili çapraz eşleşme"),
+        BotCommand("7", "Üçlü eşleşme"),
+        BotCommand("8", "Dünkü sıra analizi"),
+    ])
     bildirim_db_hazirla()
     # Servis yeniden başladığında eski günün sırası kalmasın.
     await sabit_sira_guncelle(application)

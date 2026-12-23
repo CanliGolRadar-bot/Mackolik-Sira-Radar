@@ -647,7 +647,7 @@ def iddaa_metin_normalize(value):
 
 
 def iddaa_evet_evet_oranlari(markets):
-    """Evet/Evet ve 0-1 Gol oranlarını market adı ve seçenek etiketlerinden bulur."""
+    """Yalnızca doğru iki İddaa marketinin açık adlarından oranları alır."""
     evet_evet = None
     sifir_bir = None
 
@@ -656,42 +656,55 @@ def iddaa_evet_evet_oranlari(markets):
             continue
 
         market_name = iddaa_metin_normalize(iddaa_market_adi(market))
-        options = market.get("o") or market.get("options") or []
         compact_market = market_name.replace(" ", "")
+        options = market.get("o") or market.get("options") or []
+        if not isinstance(options, list):
+            continue
 
-        # Market adları sağlayıcı tarafında farklı yazılabildiğinden
-        # seçenek adlarını da esas al; benzersiz Evet/Evet ve 0-1 etiketleri kullanılır.
-        is_half_both_score = (
-            (("1yari" in compact_market or "ilkyari" in compact_market)
-             and ("2yari" in compact_market or "ikinc yari" in market_name)
-             and ("karsilikligol" in compact_market or "karsilikli" in compact_market))
-            or "yarikarsilikligol" in compact_market
+        # Evet/Evet yalnızca ilk yarı + ikinci yarı karşılıklı gol
+        # marketinden okunur. Sadece "yarı" kelimesi içeren başka
+        # marketlerin bu oranı yanlışlıkla eşleştirmesine izin verme.
+        is_ee_market = (
+            ("ilk yari" in market_name or "1 yari" in market_name
+             or "1. yari" in market_name)
+            and ("ikinci yari" in market_name or "2 yari" in market_name
+                 or "2. yari" in market_name)
+            and ("karsilikli gol" in market_name
+                 or "karsilikli gol" in compact_market)
         )
-        is_total_goal_range = (
-            "toplamgol" in compact_market or "gol araligi" in market_name
-            or "gol araligi" in compact_market
+
+        # 0-1 Gol seçeneği yalnızca toplam gol / gol aralığı marketinden.
+        is_goal_range_market = (
+            "toplam gol" in market_name
+            or "gol araligi" in market_name
+            or "toplamgol" in compact_market
+            or "golaraligi" in compact_market
         )
 
         for option in options:
             if not isinstance(option, dict):
                 continue
-            option_name = iddaa_metin_normalize(
-                option.get("n") or option.get("name") or option.get("label")
+            raw_name = (
+                option.get("n") if option.get("n") is not None
+                else option.get("name") if option.get("name") is not None
+                else option.get("label")
             )
-            odd = oran_float(option.get("odd") or option.get("o") or option.get("odds"))
-            if odd is None:
+            option_name = iddaa_metin_normalize(raw_name)
+            compact_option = option_name.replace(" ", "")
+            raw_odd = (
+                option.get("odd") if option.get("odd") is not None
+                else option.get("o") if option.get("o") is not None
+                else option.get("odds")
+            )
+            odd = oran_float(raw_odd)
+            if odd is None or odd <= 1.0:
                 continue
 
-            compact_option = option_name.replace(" ", "")
-            if compact_option in ("evetevet", "yesyes") and (
-                is_half_both_score or not market_name
-                or "yari" in compact_market
-            ):
+            if is_ee_market and compact_option in ("evetevet", "yesyes"):
                 evet_evet = odd
 
-            if compact_option in ("01gol", "01", "0 1 gol".replace(" ", "")) and (
-                is_total_goal_range or not market_name
-                or "toplamgol" in compact_market
+            if is_goal_range_market and compact_option in (
+                "01gol", "01", "0ile1gol", "0 1 gol".replace(" ", "")
             ):
                 sifir_bir = odd
 

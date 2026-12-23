@@ -793,6 +793,15 @@ def nesine_oran_etkinliklerini_getir():
         for item in (bulletin.get("LA") or [])
         if isinstance(item, dict)
     }
+    translations = payload.get("nsn") or {}
+    def translate_nesine(value):
+        if isinstance(translations, dict):
+            return translations.get(str(value), translations.get(value, value))
+        if isinstance(translations, list):
+            for entry in translations:
+                if isinstance(entry, dict) and str(entry.get("ID")) == str(value):
+                    return entry.get("N") or entry.get("NAME") or entry.get("VALUE") or value
+        return value
     events = []
     now = datetime.now(ISTANBUL)
     for item in raw_events:
@@ -876,9 +885,14 @@ def nesine_oran_etkinliklerini_getir():
                 "id": market.get("ID"),
                 "mtid": market.get("MTID"),
                 "mt": market.get("MT"),
-                "name": market.get("NO"),
+                "name_id": market.get("NO"),
+                "name": translate_nesine(market.get("NO")),
                 "options": [
-                    option.get("N") for option in (market.get("OCA") or [])
+                    {
+                        "id": option.get("N"),
+                        "name": translate_nesine(option.get("N"))
+                    }
+                    for option in (market.get("OCA") or [])
                     if isinstance(option, dict)
                 ]
             })
@@ -895,11 +909,12 @@ def nesine_oran_etkinliklerini_getir():
     logging.info(
         "Nesine bülten yedeği: üst_alanlar=%s, lig=%s, ham_futbol=%s, "
         "okunan_maç=%s, örnek_market_alanları=%s, örnek_seçenek_alanları=%s, "
-        "market_örneği=%s, hedef_seçenekler=%s",
+        "market_örneği=%s, hedef_seçenekler=%s, nsn_tipi=%s, nsn_örneği=%s",
         list(payload.keys())[:12], len(league_names),
         sum(1 for event in raw_events if isinstance(event, dict) and str(event.get("TYPE")) == "1"),
         len(events), list(sample_market.keys())[:12], list(sample_option.keys())[:12],
-        market_probe, target_labels[:20]
+        market_probe, target_labels[:20], type(translations).__name__,
+        list(translations.items())[:30] if isinstance(translations, dict) else translations[:30]
     )
     return events
 

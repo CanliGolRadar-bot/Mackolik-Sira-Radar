@@ -1,6 +1,8 @@
 
 import os
 import logging
+import time
+import threading
 from curl_cffi import requests, CurlHttpVersion
 from bs4 import BeautifulSoup
 import sqlite3
@@ -554,21 +556,31 @@ IDDAA_HEADERS = {
 }
 
 
+# İddaa maç detaylarını aynı anda sınırlı sayıda iste; sunucu bağlantıyı
+# sıfırladığında kısa aralıklarla yeniden dene.
+_IDDAA_REQUEST_LIMIT = threading.BoundedSemaphore(2)
+
+
 def iddaa_json_get(url, params=None):
-    # İddaa API'si HTTP/2 bağlantılarında PROTOCOL_ERROR döndürebiliyor.
-    # Bu kaynağa HTTP/1.1 zorlayarak maç detayı/oran isteklerini kararlı tut.
-    response = requests.get(
-        url,
-        params=params,
-        headers=IDDAA_HEADERS,
-        timeout=25,
-        http_version=CurlHttpVersion.V1_1
-    )
-    response.raise_for_status()
-    payload = response.json()
-    if not isinstance(payload, dict) or not payload.get("isSuccess"):
-        raise ValueError("İddaa.com geçerli veri döndürmedi.")
-    return payload
+    for attempt in range(3):
+        try:
+            with _IDDAA_REQUEST_LIMIT:
+                response = requests.get(
+                    url,
+                    params=params,
+                    headers=IDDAA_HEADERS,
+                    timeout=25,
+                    http_version=CurlHttpVersion.V1_1
+                )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or not payload.get("isSuccess"):
+                raise ValueError("İddaa.com geçerli veri döndürmedi.")
+            return payload
+        except requests.exceptions.ConnectionError:
+            if attempt == 2:
+                raise
+            time.sleep(0.7 * (attempt + 1))
 
 
 def oran_float(value):
@@ -679,7 +691,7 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             results = await loop.run_in_executor(
                 pool, lambda: list(pool.map(event_detail, events))
             )

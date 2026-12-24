@@ -2262,10 +2262,10 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines = [
             "📌 GÜNLÜK Z RAPORU",
             f"📆 {tarih.strftime('%d.%m.%Y')}",
-            f"Gece: {siraları_yaz(bulunan['gece'])}",
-            f"Saat: {siraları_yaz(bulunan['saat'])}",
-            f"Lig: {siraları_yaz(bulunan['lig'])}",
-            f"Gece Ters: {siraları_yaz(bulunan['gece_ters'])}"
+            f"Gece: {siralari_yaz(bulunan['gece'])}",
+            f"Saat: {siralari_yaz(bulunan['saat'])}",
+            f"Lig: {siralari_yaz(bulunan['lig'])}",
+            f"Gece Ters: {siralari_yaz(bulunan['gece_ters'])}"
         ]
 
     except Exception as error:

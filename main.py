@@ -2073,10 +2073,10 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         lines = [
             "📌 Z RAPORU",
-            "📆 Son 3 gün — günlük Maçkolik sıraları korunur",
+            "📆 Son 3 gün — güncel sıra numaraları",
             f"Gece: {siralar_yaz(bulunan['gece'])}",
-            f"Lig: {siralar_yaz(bulunan['lig'])}",
             f"Saat: {siralar_yaz(bulunan['saat'])}",
+            f"Lig: {siralar_yaz(bulunan['lig'])}",
             f"Gece Ters: {siralar_yaz(bulunan['gece_ters'])}"
         ]
 
@@ -2155,8 +2155,8 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📌 GÜNLÜK Z RAPORU",
             f"📆 {tarih.strftime('%d.%m.%Y')}",
             f"Gece: {siraları_yaz(bulunan['gece'])}",
-            f"Lig: {siraları_yaz(bulunan['lig'])}",
             f"Saat: {siraları_yaz(bulunan['saat'])}",
+            f"Lig: {siraları_yaz(bulunan['lig'])}",
             f"Gece Ters: {siraları_yaz(bulunan['gece_ters'])}"
         ]
 

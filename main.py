@@ -295,6 +295,29 @@ def _mackolik_mobil_verisini_cek(tarih, tarih_str):
 
 
 def mackolik_verisini_cek(tarih):
+    """Serve a shared hot snapshot; refresh once per date across all commands."""
+    key = tarih.isoformat()
+    today = datetime.now(ISTANBUL).date()
+    ttl = 45 if tarih == today else 6 * 60 * 60
+    with _MACKOLIK_CACHE_LOCK:
+        cached = _MACKOLIK_FEED_CACHE.get(key)
+        if cached and time.time() - cached[0] < ttl:
+            return copy.deepcopy(cached[1])
+        try:
+            value = _mackolik_verisini_cek_uncached(tarih)
+            _MACKOLIK_FEED_CACHE[key] = (time.time(), value)
+            for old_key in list(_MACKOLIK_FEED_CACHE):
+                if old_key != key and old_key < (today - timedelta(days=7)).isoformat():
+                    _MACKOLIK_FEED_CACHE.pop(old_key, None)
+            return copy.deepcopy(value)
+        except Exception:
+            if cached:
+                logging.warning("Maçkolik yenilemesi başarısız; son veri kullanılıyor: %s", tarih)
+                return copy.deepcopy(cached[1])
+            raise
+
+
+def _mackolik_verisini_cek_uncached(tarih):
     """
     Web sıralama akışı ve Maçkolik mobil uygulama akışı aynı anda çekilir.
     Web sortOrder döndürürse resmî sıra alanı kullanılır; web engellenirse

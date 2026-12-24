@@ -555,8 +555,14 @@ IDDAA_HEADERS = {
 
 
 def iddaa_json_get(url, params=None):
+    # İddaa API'si HTTP/2 bağlantılarında PROTOCOL_ERROR döndürebiliyor.
+    # Bu kaynağa HTTP/1.1 zorlayarak maç detayı/oran isteklerini kararlı tut.
     response = requests.get(
-        url, params=params, headers=IDDAA_HEADERS, timeout=25
+        url,
+        params=params,
+        headers=IDDAA_HEADERS,
+        timeout=25,
+        http_version="v1"
     )
     response.raise_for_status()
     payload = response.json()

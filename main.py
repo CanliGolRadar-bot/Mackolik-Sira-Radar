@@ -2002,73 +2002,83 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for tarih in tarihler
         ])
 
-        # Üç günün maçlarını tek bir ortak sıra havuzunda birleştir.
-        tum_maclar = []
+        # Her günün Maçkolik sırasını kendi içinde koru.
+        # Üç günlük rapor yalnızca sonuçları bir araya getirir; günler
+        # arasında sıra numarası kaydırılmaz veya toplanmaz.
+        bulunan = {ad: [] for ad in ("lig", "gece", "saat", "gece_ters")}
+
         for tarih, (_, gunun_maclari) in zip(tarihler, gunluk_veriler):
-            tum_maclar.extend([
+            gunun_maclari = [
                 match for match in gunun_maclari
                 if match.get("datetime") is not None
                 and match["datetime"].date() == tarih
-            ])
+            ]
 
-        # Lig sırası: günleri tarih sırasıyla birleştir, her günün
-        # Maçkolik ham akış sırasını koru; sıra üç gün boyunca devam etsin.
-        lig = sorted(
-            tum_maclar,
-            key=lambda match: (
-                match["datetime"].date(),
-                match.get("order") is None,
-                match.get("order") if match.get("order") is not None else 999999
+            zaman_sirasi = sorted(
+                gunun_maclari, key=lambda match: match["datetime"]
             )
-        )
+            lig = sorted(
+                gunun_maclari,
+                key=lambda match: (
+                    match.get("order") is None,
+                    match.get("order") if match.get("order") is not None else 999999
+                )
+            )
+            gece = [
+                match for match in zaman_sirasi
+                if match["datetime"].hour < 7
+            ]
+            saat = [
+                match for match in zaman_sirasi
+                if match["datetime"].hour >= 7
+            ]
 
-        # Gece/Saat sıraları da üç günlük ortak kronolojik listeden çıkar.
-        zaman_sirasi = sorted(tum_maclar, key=lambda match: match["datetime"])
-        gece = [m for m in zaman_sirasi if m["datetime"].hour < 7]
-        saat = [m for m in zaman_sirasi if m["datetime"].hour >= 7]
-
-        # Ters sıra, üç günlük listenin tamamının tersinden 1'den başlar.
-        siralar = {
-            "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
-            "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
-            "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-            "gece_ters": {
-                m["id"]: i for i, m in enumerate(reversed(zaman_sirasi), 1)
+            gun_siralari = {
+                "lig": {m["id"]: m.get("order") for m in lig},
+                "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
+                "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
+                "gece_ters": {
+                    m["id"]: i
+                    for i, m in enumerate(reversed(zaman_sirasi), 1)
+                }
             }
-        }
 
-        bulunan = {ad: [] for ad in siralar}
-        for match in tum_maclar:
-            if match.get("result") not in ("2/1", "1/2"):
-                continue
-
-            match_id = match["id"]
-            gece_macimi = match["datetime"].hour < 7
-
-            for ad in ("lig", "saat"):
-                if ad == "saat" and gece_macimi:
+            etiket = (
+                "İki gün önce" if tarih == tarihler[0]
+                else "Dün" if tarih == tarihler[1]
+                else "Bugün"
+            )
+            for match in gunun_maclari:
+                if match.get("result") not in ("2/1", "1/2"):
                     continue
-                sira = siralar[ad].get(match_id)
-                if sira is not None:
-                    bulunan[ad].append(sira)
 
-            if gece_macimi:
-                for ad in ("gece", "gece_ters"):
-                    sira = siralar[ad].get(match_id)
-                    if sira is not None:
-                        bulunan[ad].append(sira)
+                gece_macimi = match["datetime"].hour < 7
+                kategoriler = ["lig"]
+                if gece_macimi:
+                    kategoriler.extend(("gece", "gece_ters"))
+                else:
+                    kategoriler.append("saat")
+
+                for kategori in kategoriler:
+                    sira = gun_siralari[kategori].get(match["id"])
+                    if isinstance(sira, int):
+                        bulunan[kategori].append((tarih, etiket, sira))
 
         def siralar_yaz(degerler):
-            return " - ".join(map(str, sorted(degerler))) if degerler else "Yok"
+            if not degerler:
+                return "Yok"
+            return " | ".join(
+                f"{etiket}: {sira}"
+                for _, etiket, sira in sorted(degerler, key=lambda item: item[0])
+            )
 
         lines = [
             "📌 Z RAPORU",
-            "📆 Son 3 gün — ortak sıra",
+            "📆 Son 3 gün — günlük Maçkolik sıraları korunur",
             f"Gece: {siralar_yaz(bulunan['gece'])}",
             f"Lig: {siralar_yaz(bulunan['lig'])}",
             f"Saat: {siralar_yaz(bulunan['saat'])}",
             f"Gece Ters: {siralar_yaz(bulunan['gece_ters'])}"
-        ]
 
     except Exception as error:
         logging.exception("Z raporu veri hatası")

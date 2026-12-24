@@ -2079,6 +2079,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Lig: {siralar_yaz(bulunan['lig'])}",
             f"Saat: {siralar_yaz(bulunan['saat'])}",
             f"Gece Ters: {siralar_yaz(bulunan['gece_ters'])}"
+        ]
 
     except Exception as error:
         logging.exception("Z raporu veri hatası")

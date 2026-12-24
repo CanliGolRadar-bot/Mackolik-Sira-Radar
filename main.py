@@ -694,12 +694,9 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 return event, None, None, None
 
-        from concurrent.futures import ThreadPoolExecutor
-        loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            results = await loop.run_in_executor(
-                pool, lambda: list(pool.map(event_detail, events))
-            )
+        results = await asyncio.gather(*[
+            asyncio.to_thread(event_detail, event) for event in events
+        ])
 
         candidates = []
         for event, kg, c1, c2 in results:
@@ -981,12 +978,9 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 logging.exception("İddaa /evet maç detayı okunamadı.")
                 return event, None, None
 
-        from concurrent.futures import ThreadPoolExecutor
-        loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = await loop.run_in_executor(
-                pool, lambda: list(pool.map(event_detail, events))
-            )
+        results = await asyncio.gather(*[
+            asyncio.to_thread(event_detail, event) for event in events
+        ])
 
         candidates = []
         for event, ee, zero_one in results:
@@ -1114,12 +1108,9 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 return event, None, None, None
 
-        from concurrent.futures import ThreadPoolExecutor
-        loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = await loop.run_in_executor(
-                pool, lambda: list(pool.map(event_detail, events))
-            )
+        results = await asyncio.gather(*[
+            asyncio.to_thread(event_detail, event) for event in events
+        ])
 
         candidates = []
         for event, kg, iy1, iy2 in results:
@@ -1236,12 +1227,9 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 return event, None, None, None, None
 
-        from concurrent.futures import ThreadPoolExecutor
-        loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = await loop.run_in_executor(
-                pool, lambda: list(pool.map(event_detail, events))
-            )
+        results = await asyncio.gather(*[
+            asyncio.to_thread(event_detail, event) for event in events
+        ])
 
         candidates = []
         for event, ms1, ms2, iy1, iy2 in results:

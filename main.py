@@ -2069,17 +2069,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         lines = [
             "📌 Z RAPORU",
-            "📆 Son 3 gün | Günlük gerçek sıra numaraları",
-            "🔵 DÜZ",
-            f"🔢 2/1 - 1/2 Toplam: {sonuc_sayisi}",
-            f"🔵 Lig: {siralar_yaz(siralar['lig'])}",
-            f"🌙 Gece: {siralar_yaz(siralar['gece'])}",
-            f"🔵 Saat: {siralar_yaz(siralar['saat'])}",
-            "",
-            "🟠 TERS",
-            f"🟠 Ters Saat: {siralar_yaz(siralar['ters_saat'])}",
-            f"🟠 Ters Gece: {siralar_yaz(siralar['ters_gece'])}",
-            f"🔴 Ters Lig: {siralar_yaz(siralar['ters_lig'])}"
+            "📆 Son 3 gün",
+            f"Lig: {siralar_yaz(siralar['lig'])}",
+            f"Gece: {siralar_yaz(siralar['gece'])}",
+            f"Saat: {siralar_yaz(siralar['saat'])}",
+            f"Ters Saat: {siralar_yaz(siralar['ters_saat'])}"
         ]
 
     except Exception as error:

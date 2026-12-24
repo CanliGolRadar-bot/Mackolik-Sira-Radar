@@ -2067,9 +2067,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         def siralar_yaz(degerler):
             if not degerler:
                 return "Yok"
-            return " | ".join(
-                f"{etiket}: {sira}"
-                for _, etiket, sira in sorted(degerler, key=lambda item: item[0])
+            # Üç günün sıra numaralarını birleştir; her günün ham sırası
+            # korunur, değerler yalnızca küçükten büyüğe sıralanır.
+            # Aynı sıra farklı günlerde tekrar ederse tekrar gösterilir.
+            return " - ".join(
+                str(sira) for sira in sorted(item[2] for item in degerler)
             )
 
         lines = [

@@ -2002,14 +2002,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for tarih in tarihler
         ])
 
-        sonuc_sayisi = 0
         siralar = {
             "lig": [],
             "gece": [],
             "saat": [],
-            "ters_saat": [],
-            "ters_gece": [],
-            "ters_lig": []
+            "gece_ters": []
         }
 
         for tarih, (_, gunun_maclari) in zip(tarihler, gunluk_veriler):
@@ -2019,8 +2016,20 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 and match["datetime"].date() == tarih
             ]
 
-            # Her gün kendi Maçkolik sırasını korur; günler arasında
-            # sıra numarası birleştirilmez veya yeniden numaralandırılmaz.
+            # Gece/Saat listeleri kendi zaman aralıklarında sıralanır.
+            # Gece Ters ise yalnızca gece maçlarını kendi içinde ters
+            # numaralandırmaz; Maçkolik'in tüm günlük akışını tersten sayar.
+            gunun_zaman_sirasi = sorted(
+                gunun_maclari, key=lambda match: match["datetime"]
+            )
+            gece = [
+                match for match in gunun_zaman_sirasi
+                if match["datetime"].hour < 7
+            ]
+            saat = [
+                match for match in gunun_zaman_sirasi
+                if match["datetime"].hour >= 7
+            ]
             lig = sorted(
                 gunun_maclari,
                 key=lambda match: (
@@ -2028,24 +2037,14 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     match.get("order") if match.get("order") is not None else 999999
                 )
             )
-            gece = sorted(gunun_maclari, key=lambda match: match["datetime"])
-            saat = [
-                match for match in gece
-                if match["datetime"].hour >= 7
-            ]
 
             gun_siralari = {
                 "lig": {m["id"]: m["order"] for m in lig},
                 "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-                "ters_lig": {
-                    m["id"]: i for i, m in enumerate(reversed(lig), 1)
-                },
-                "ters_gece": {
-                    m["id"]: i for i, m in enumerate(reversed(gece), 1)
-                },
-                "ters_saat": {
-                    m["id"]: i for i, m in enumerate(reversed(saat), 1)
+                "gece_ters": {
+                    m["id"]: i
+                    for i, m in enumerate(reversed(gunun_zaman_sirasi), 1)
                 }
             }
 
@@ -2053,31 +2052,37 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if match.get("result") not in ("2/1", "1/2"):
                     continue
 
-                sonuc_sayisi += 1
                 match_id = match["id"]
-                for ad, harita in gun_siralari.items():
-                    sira = harita.get(match_id)
+                gece_macimi = match["datetime"].hour < 7
+                if gece_macimi:
+                    for ad in ("gece", "gece_ters"):
+                        sira = gun_siralari[ad].get(match_id)
+                        if sira is not None:
+                            siralar[ad].append(sira)
+
+                for ad in ("lig", "saat"):
+                    if ad == "saat" and not match["datetime"].hour >= 7:
+                        continue
+                    sira = gun_siralari[ad].get(match_id)
                     if sira is not None:
                         siralar[ad].append(sira)
 
         def siralar_yaz(degerler):
-            # Tekrarlanan sıra numaraları farklı günlerde oluşmuş olabilir;
-            # her gerçek sonuç korunur, aradaki boş sıralar eklenmez.
             return " - ".join(map(str, sorted(degerler))) if degerler else "Yok"
 
         lines = [
             "📌 Z RAPORU",
             "📆 Son 3 gün",
-            f"Lig: {siralar_yaz(siralar['lig'])}",
             f"Gece: {siralar_yaz(siralar['gece'])}",
+            f"Lig: {siralar_yaz(siralar['lig'])}",
             f"Saat: {siralar_yaz(siralar['saat'])}",
-            f"Ters Saat: {siralar_yaz(siralar['ters_saat'])}"
+            f"Gece Ters: {siralar_yaz(siralar['gece_ters'])}"
         ]
 
     except Exception as error:
         logging.exception("Z raporu veri hatası")
         await update.message.reply_text(
-            f"❌ Z RAPORU HATASI\n\n{str(error)[:1500]}"
+            f"❌ Z RAPORU HATASI\\n\\n{str(error)[:1500]}"
         )
         return
 
@@ -2096,6 +2101,15 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
             and match["datetime"].date() == tarih
         ]
 
+        gunun_zaman_sirasi = sorted(maclar, key=lambda match: match["datetime"])
+        gece = [
+            match for match in gunun_zaman_sirasi
+            if match["datetime"].hour < 7
+        ]
+        saat = [
+            match for match in gunun_zaman_sirasi
+            if match["datetime"].hour >= 7
+        ]
         lig = sorted(
             maclar,
             key=lambda match: (
@@ -2103,15 +2117,14 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 match.get("order") if match.get("order") is not None else 999999
             )
         )
-        gece = sorted(maclar, key=lambda match: match["datetime"])
-        saat = [match for match in gece if match["datetime"].hour >= 7]
 
         siralar = {
             "lig": {m["id"]: m["order"] for m in lig},
             "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
             "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
-            "ters_saat": {
-                m["id"]: i for i, m in enumerate(reversed(saat), 1)
+            "gece_ters": {
+                m["id"]: i
+                for i, m in enumerate(reversed(gunun_zaman_sirasi), 1)
             }
         }
         bulunan = {ad: [] for ad in siralar}
@@ -2119,11 +2132,23 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for match in maclar:
             if match.get("result") not in ("2/1", "1/2"):
                 continue
+
             match_id = match["id"]
-            for ad, harita in siralar.items():
-                sira = harita.get(match_id)
+            gece_macimi = match["datetime"].hour < 7
+            if gece_macimi:
+                for ad in ("gece", "gece_ters"):
+                    sira = siralar[ad].get(match_id)
+                    if sira is not None:
+                        bulunan[ad].append(sira)
+
+            sira = siralar["lig"].get(match_id)
+            if sira is not None:
+                bulunan["lig"].append(sira)
+
+            if match["datetime"].hour >= 7:
+                sira = siralar["saat"].get(match_id)
                 if sira is not None:
-                    bulunan[ad].append(sira)
+                    bulunan["saat"].append(sira)
 
         def siralari_yaz(degerler):
             return " - ".join(map(str, sorted(degerler))) if degerler else "Yok"
@@ -2131,10 +2156,10 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines = [
             "📌 GÜNLÜK Z RAPORU",
             f"📆 {tarih.strftime('%d.%m.%Y')}",
-            f"Lig: {siralari_yaz(bulunan['lig'])}",
-            f"Gece: {siralari_yaz(bulunan['gece'])}",
-            f"Saat: {siralari_yaz(bulunan['saat'])}",
-            f"Ters Saat: {siralari_yaz(bulunan['ters_saat'])}"
+            f"Gece: {siraları_yaz(bulunan['gece'])}",
+            f"Lig: {siraları_yaz(bulunan['lig'])}",
+            f"Saat: {siraları_yaz(bulunan['saat'])}",
+            f"Gece Ters: {siraları_yaz(bulunan['gece_ters'])}"
         ]
 
     except Exception as error:

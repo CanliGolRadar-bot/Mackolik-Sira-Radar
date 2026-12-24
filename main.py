@@ -2011,15 +2011,11 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 and match["datetime"].date() == tarih
             )
 
-        # Lig sırası: her günün Maçkolik uygulama sırası korunur;
-        # günler eski tarihten yeni tarihe tek listede eklenir.
-        lig = sorted(
-            maclar,
-            key=lambda match: (
-                match["datetime"].date(),
-                match.get("order") if match.get("order") is not None else 999999
-            )
-        )
+        # Günlük Maçkolik listeleri yukarıda tarih sırasıyla birleştirildi.
+        # Her günün kendi uygulama sırası aynen korunur; yeni gün,
+        # önceki günün maç sayısının bittiği sıradan devam eder.
+        # Böylece ör. 3 + 5 + 4 maçın birleşik sırası 1-12 olur.
+        lig = list(maclar)
         # Gece ve Saat sırası: üç günün tamamı tek zaman çizelgesinde.
         gece = sorted(maclar, key=lambda match: match["datetime"])
         saat07 = [

@@ -171,9 +171,9 @@ def mackolik_verisini_cek(tarih):
     rows = payload.get("m") or []
     maclar = []
     iddaa_total = 0
-    # Maçkolik'in ekrandaki sırası ham akıştaki kayıt pozisyonudur.
-    # Diğer sporlar ve sonradan filtrelenen kayıtlar da bu pozisyonu etkiler.
-    for feed_sira, row in enumerate(rows, 1):
+    # Maçkolik sayfasındaki Futbol listesi sırası:
+    # Futbol dışı kayıtlar sıra numarasına dahil edilmez.
+    for row in rows:
         if not isinstance(row, list) or len(row) <= 36:
             continue
 
@@ -181,8 +181,8 @@ def mackolik_verisini_cek(tarih):
         if row[23] != 1:
             continue
 
-        # Sıra 1'den başlar; ham akıştaki orijinal pozisyon korunur.
-        app_sira = feed_sira
+        # Yalnızca listelenebilir futbol maçları 1'den başlayarak sayılır.
+        app_sira = len(maclar) + 1
 
         try:
             match_id = str(row[0])

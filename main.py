@@ -1992,7 +1992,6 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
-    # Son üç gün tek havuzda birleştirilir; tarihe göre ayrı rapor üretilmez.
     tarihler = [
         now.date() - timedelta(days=2),
         now.date() - timedelta(days=1),
@@ -2012,18 +2011,17 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 and match["datetime"].date() == tarih
             )
 
-        # Üç günün maçları tek sıralama havuzunda değerlendirilir.
+        # Lig sırası: her günün Maçkolik uygulama sırası korunur;
+        # günler eski tarihten yeni tarihe tek listede eklenir.
         lig = sorted(
             maclar,
             key=lambda match: (
-                match.get("datetime") is None,
-                match.get("datetime")
+                match["datetime"].date(),
+                match.get("order") if match.get("order") is not None else 999999
             )
         )
-        gece = sorted(
-            maclar,
-            key=lambda match: match["datetime"]
-        )
+        # Gece ve Saat sırası: üç günün tamamı tek zaman çizelgesinde.
+        gece = sorted(maclar, key=lambda match: match["datetime"])
         saat07 = [
             match for match in gece
             if match["datetime"].hour >= 7

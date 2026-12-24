@@ -2039,7 +2039,7 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
                 "gece_ters": {
                     m["id"]: i
-                    for i, m in enumerate(reversed(zaman_sirasi), 1)
+                    for i, m in enumerate(reversed(gece), 1)
                 }
             }
 

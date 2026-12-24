@@ -145,16 +145,88 @@ def mac_sonucu(match):
 
 def mackolik_verisini_cek(tarih):
     """
-    Maçkolik web canlı skor akışını kullanır.
-    sortOrder, web worker'ın maç nesnesinden doğrudan taşıdığı
-    Maçkolik sıra alanıdır; yerel enumerate/sıra üretimi yapılmaz.
+    Önce Maçkolik web worker akışındaki gerçek sortOrder alanını kullanır.
+    Web servisi erişimi engellerse botun çalışmaya devam etmesi için
+    mobil livedata akışına geri döner.
     """
     tarih_str = tarih.strftime("%d/%m/%Y")
-    url = "https://www.mackolik.com/perform/p0/ajax/components/competition/livescores/json"
+    web_url = "https://www.mackolik.com/perform/p0/ajax/components/competition/livescores/json"
 
+    try:
+        response = requests.get(
+            web_url,
+            params={"sport": "Soccer", "matchDate": tarih_str},
+            impersonate="chrome120",
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+                "Referer": "https://www.mackolik.com/index.php/canli-sonuclar",
+                "Origin": "https://www.mackolik.com"
+            },
+            timeout=30
+        )
+        response.raise_for_status()
+        payload = response.json()
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        rows = data.get("matches") or []
+        if isinstance(rows, dict):
+            rows = list(rows.values())
+        if not isinstance(rows, list):
+            raise ValueError("Web maç listesi geçersiz.")
+
+        maclar = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("sportType") or "S").upper() not in ("S", "SOCCER", "FOOTBALL"):
+                continue
+            match_id = row.get("id")
+            sort_order = sayi_degeri(row.get("sortOrder"))
+            if match_id is None or sort_order is None:
+                continue
+            ev = str(row.get("homeTeamName") or "")
+            dep = str(row.get("awayTeamName") or "")
+            dt = tarih_saat_cevir(row.get("matchStartTime"))
+            if not ev or not dep or dt is None:
+                continue
+            iddaa_kodu = row.get("iddaaCode")
+            ht_ev = sayi_degeri(row.get("scoreHtHome"))
+            ht_dep = sayi_degeri(row.get("scoreHtAway"))
+            ft_ev = sayi_degeri(row.get("scoreHome"))
+            ft_dep = sayi_degeri(row.get("scoreAway"))
+            tamamlandi = str(row.get("state") or "").lower() == "post"
+            result = None
+            if tamamlandi and None not in (ht_ev, ht_dep, ft_ev, ft_dep):
+                if ht_dep > ht_ev and ft_ev > ft_dep:
+                    result = "2/1"
+                elif ht_ev > ht_dep and ft_dep > ft_ev:
+                    result = "1/2"
+            maclar.append({
+                "id": str(match_id),
+                "name": f"{ev} - {dep}",
+                "league": str(row.get("competitionName") or "Lig"),
+                "time": dt.strftime("%H:%M"),
+                "date": dt.strftime("%d.%m"),
+                "datetime": dt,
+                "iddaa": iddaa_kodu if iddaa_kodu not in (None, 0, "0", "") else None,
+                "order": sort_order,
+                "result": result,
+                "state": "finished" if tamamlandi else str(row.get("state") or "")
+            })
+        if maclar:
+            return len(rows), maclar
+        raise ValueError("Web akışında sortOrder alanlı futbol maçı bulunamadı.")
+    except Exception as error:
+        logging.warning(
+            "Maçkolik web sortOrder akışına erişilemedi; mobil veri yedeğine geçiliyor: %s",
+            error
+        )
+
+    # Yedek kaynak: mevcut mobil livedata akışı.
     response = requests.get(
-        url,
-        params={"sport": "Soccer", "matchDate": tarih_str},
+        "https://vd.mackolik.com/livedata",
+        params={"group": 0} if tarih == datetime.now(ISTANBUL).date() else {"date": tarih_str},
         impersonate="chrome120",
         headers={
             "User-Agent": "Mozilla/5.0",
@@ -167,77 +239,58 @@ def mackolik_verisini_cek(tarih):
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
-        raise ValueError("Maçkolik web canlı skor servisi beklenmeyen veri döndürdü.")
-
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    rows = data.get("matches") or []
-    if isinstance(rows, dict):
-        rows = list(rows.values())
-    if not isinstance(rows, list):
-        raise ValueError("Maçkolik web canlı skor servisi maç listesi döndürmedi.")
-
+        raise ValueError("Maçkolik mobil veri servisi beklenmeyen veri döndürdü.")
+    rows = payload.get("m") or []
     maclar = []
-    iddaa_total = 0
-
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, list) or len(row) <= 36 or row[23] != 1:
             continue
-
-        # Worker'ın normalize ettiği Soccer maç nesneleri.
-        sport = str(row.get("sportType") or "S").upper()
-        if sport not in ("S", "SOCCER", "FOOTBALL"):
+        try:
+            match_id = str(row[0])
+            ev = str(row[2] or "")
+            dep = str(row[4] or "")
+            saat = str(row[16] or "")
+            tarih_feed = str(row[35] or tarih_str)
+            dt = datetime.strptime(f"{tarih_feed} {saat}", "%d/%m/%Y %H:%M").replace(tzinfo=ISTANBUL)
+        except (ValueError, TypeError, IndexError):
             continue
-
-        match_id = row.get("id")
-        sort_order = sayi_degeri(row.get("sortOrder"))
-        if match_id is None or sort_order is None:
-            continue
-
-        ev = str(row.get("homeTeamName") or "")
-        dep = str(row.get("awayTeamName") or "")
-        if not ev or not dep:
-            continue
-
-        dt = tarih_saat_cevir(row.get("matchStartTime"))
-        if dt is None:
-            continue
-
-        lig_adi = str(row.get("competitionName") or "Lig")
-        iddaa_kodu = row.get("iddaaCode")
-        iddaa_aktif = iddaa_kodu not in (None, 0, "0", "")
-        if iddaa_aktif:
-            iddaa_total += 1
-
-        ht_ev = sayi_degeri(row.get("scoreHtHome"))
-        ht_dep = sayi_degeri(row.get("scoreHtAway"))
-        ft_ev = sayi_degeri(row.get("scoreHome"))
-        ft_dep = sayi_degeri(row.get("scoreAway"))
-        state = str(row.get("state") or "").lower()
-        tamamlandi = state == "post"
-
+        grup = row[36] if isinstance(row[36], list) else []
+        lig_adi = str(grup[9]) if len(grup) > 9 else "Lig"
+        def skor_ayir(value):
+            if value is None:
+                return None, None
+            parcalar = str(value).strip().replace(":", "-").split("-", 1)
+            if len(parcalar) != 2:
+                return None, None
+            try:
+                return int(parcalar[0]), int(parcalar[1])
+            except (TypeError, ValueError):
+                return None, None
+        ht_ev, ht_dep = skor_ayir(row[7])
+        ft_ev = sayi_degeri(row[29])
+        ft_dep = sayi_degeri(row[30])
+        durum_kodu = row[5] if len(row) > 5 else None
+        durum_yazi = str(row[6] or "") if len(row) > 6 else ""
+        tamamlandi = durum_kodu in (4, 13, "4", "13") or durum_yazi == "MS"
+        iddaa_kodu = row[14] if len(row) > 14 else None
         result = None
         if tamamlandi and None not in (ht_ev, ht_dep, ft_ev, ft_dep):
             if ht_dep > ht_ev and ft_ev > ft_dep:
                 result = "2/1"
             elif ht_ev > ht_dep and ft_dep > ft_ev:
                 result = "1/2"
-
         maclar.append({
-            "id": str(match_id),
+            "id": match_id,
             "name": f"{ev} - {dep}",
             "league": lig_adi,
             "time": dt.strftime("%H:%M"),
             "date": dt.strftime("%d.%m"),
             "datetime": dt,
-            "iddaa": iddaa_kodu if iddaa_aktif else None,
-            "order": sort_order,
+            "iddaa": iddaa_kodu if iddaa_kodu not in (None, 0, "0", "") else None,
+            "order": len(maclar) + 1,
             "result": result,
-            "state": "finished" if tamamlandi else state
+            "state": "finished" if tamamlandi else str(durum_kodu)
         })
-
-    if not maclar:
-        raise ValueError("Maçkolik web akışında sortOrder alanı olan futbol maçı bulunamadı.")
-
     return len(rows), maclar
 
 

@@ -144,16 +144,17 @@ def mac_sonucu(match):
 
 
 def mackolik_verisini_cek(tarih):
-    # Maçkolik uygulamasının kullandığı livedata akışı.
+    """
+    Maçkolik web canlı skor akışını kullanır.
+    sortOrder, web worker'ın maç nesnesinden doğrudan taşıdığı
+    Maçkolik sıra alanıdır; yerel enumerate/sıra üretimi yapılmaz.
+    """
     tarih_str = tarih.strftime("%d/%m/%Y")
-    # Mackolik web canlı sonuçlar sayfası bugünün listesini group=0
-    # akışından alır; geçmiş günlerde tarih parametresi kullanılır.
-    bugun = datetime.now(ISTANBUL).date()
-    params = {"group": 0} if tarih == bugun else {"date": tarih_str}
+    url = "https://www.mackolik.com/perform/p0/ajax/components/competition/livescores/json"
 
     response = requests.get(
-        MACKOLIK_URL,
-        params=params,
+        url,
+        params={"sport": "Soccer", "matchDate": tarih_str},
         impersonate="chrome120",
         headers={
             "User-Agent": "Mozilla/5.0",
@@ -166,90 +167,76 @@ def mackolik_verisini_cek(tarih):
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
-        raise ValueError("Maçkolik mobil veri servisi beklenmeyen veri döndürdü.")
+        raise ValueError("Maçkolik web canlı skor servisi beklenmeyen veri döndürdü.")
 
-    rows = payload.get("m") or []
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    rows = data.get("matches") or []
+    if isinstance(rows, dict):
+        rows = list(rows.values())
+    if not isinstance(rows, list):
+        raise ValueError("Maçkolik web canlı skor servisi maç listesi döndürmedi.")
+
     maclar = []
     iddaa_total = 0
-    # Maçkolik sayfasındaki Futbol listesi sırası:
-    # Futbol dışı kayıtlar sıra numarasına dahil edilmez.
+
     for row in rows:
-        if not isinstance(row, list) or len(row) <= 36:
+        if not isinstance(row, dict):
             continue
 
-        # 23. alanı 1 olan kayıtlar futbol maçlarıdır.
-        if row[23] != 1:
+        # Worker'ın normalize ettiği Soccer maç nesneleri.
+        sport = str(row.get("sportType") or "S").upper()
+        if sport not in ("S", "SOCCER", "FOOTBALL"):
             continue
 
-        # Yalnızca listelenebilir futbol maçları 1'den başlayarak sayılır.
-        app_sira = len(maclar) + 1
-
-        try:
-            match_id = str(row[0])
-            ev = str(row[2] or "")
-            dep = str(row[4] or "")
-            saat = str(row[16] or "")
-            tarih_feed = str(row[35] or tarih_str)
-            dt = datetime.strptime(
-                f"{tarih_feed} {saat}", "%d/%m/%Y %H:%M"
-            ).replace(tzinfo=ISTANBUL)
-        except (ValueError, TypeError, IndexError):
+        match_id = row.get("id")
+        sort_order = sayi_degeri(row.get("sortOrder"))
+        if match_id is None or sort_order is None:
             continue
 
-        grup = row[36] if isinstance(row[36], list) else []
-        lig_adi = str(grup[9]) if len(grup) > 9 else "Lig"
+        ev = str(row.get("homeTeamName") or "")
+        dep = str(row.get("awayTeamName") or "")
+        if not ev or not dep:
+            continue
 
-        # Maçkolik livedata alanları: HT=7, FT ev=29, FT dep=30.
-        def skor_ayir(value):
-            if value is None:
-                return None, None
-            parcalar = str(value).strip().replace(":", "-").split("-", 1)
-            if len(parcalar) != 2:
-                return None, None
-            try:
-                return int(parcalar[0]), int(parcalar[1])
-            except (TypeError, ValueError):
-                return None, None
+        dt = tarih_saat_cevir(row.get("matchStartTime"))
+        if dt is None:
+            continue
 
-        ht_ev, ht_dep = skor_ayir(row[7])
-        ft_ev = sayi_degeri(row[29])
-        ft_dep = sayi_degeri(row[30])
-
-        durum_kodu = row[5] if len(row) > 5 else None
-        durum_yazi = str(row[6] or "") if len(row) > 6 else ""
-        tamamlandi = durum_kodu in (4, 13, "4", "13") or durum_yazi == "MS"
-
-        iddaa_kodu = row[14] if len(row) > 14 else None
-        iddaa_aktif = (
-            iddaa_kodu not in (None, 0, "0", "")
-        )
+        lig_adi = str(row.get("competitionName") or "Lig")
+        iddaa_kodu = row.get("iddaaCode")
+        iddaa_aktif = iddaa_kodu not in (None, 0, "0", "")
         if iddaa_aktif:
             iddaa_total += 1
 
-        # Uygulamadaki sıra, İddaa kodu olsun veya olmasın bütün
-        # futbol maçları üzerinden hesaplanır. İddaa durumu yalnızca
-        # ayrı istatistik olarak tutulur; sıralamadan maç çıkarılmaz.
+        ht_ev = sayi_degeri(row.get("scoreHtHome"))
+        ht_dep = sayi_degeri(row.get("scoreHtAway"))
+        ft_ev = sayi_degeri(row.get("scoreHome"))
+        ft_dep = sayi_degeri(row.get("scoreAway"))
+        state = str(row.get("state") or "").lower()
+        tamamlandi = state == "post"
+
         result = None
-        if tamamlandi and None not in (
-            ht_ev, ht_dep, ft_ev, ft_dep
-        ):
+        if tamamlandi and None not in (ht_ev, ht_dep, ft_ev, ft_dep):
             if ht_dep > ht_ev and ft_ev > ft_dep:
                 result = "2/1"
             elif ht_ev > ht_dep and ft_dep > ft_ev:
                 result = "1/2"
 
         maclar.append({
-            "id": match_id,
+            "id": str(match_id),
             "name": f"{ev} - {dep}",
             "league": lig_adi,
             "time": dt.strftime("%H:%M"),
             "date": dt.strftime("%d.%m"),
             "datetime": dt,
             "iddaa": iddaa_kodu if iddaa_aktif else None,
-            "order": app_sira,
+            "order": sort_order,
             "result": result,
-            "state": "finished" if tamamlandi else str(durum_kodu)
+            "state": "finished" if tamamlandi else state
         })
+
+    if not maclar:
+        raise ValueError("Maçkolik web akışında sortOrder alanı olan futbol maçı bulunamadı.")
 
     return len(rows), maclar
 

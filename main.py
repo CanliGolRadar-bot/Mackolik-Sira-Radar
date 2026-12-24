@@ -1,7 +1,7 @@
 
 import os
 import logging
-from curl_cffi import requests
+from curl_cffi import requests, CurlHttpVersion
 from bs4 import BeautifulSoup
 import sqlite3
 import asyncio
@@ -562,7 +562,7 @@ def iddaa_json_get(url, params=None):
         params=params,
         headers=IDDAA_HEADERS,
         timeout=25,
-        http_version="v1"
+        http_version=CurlHttpVersion.V1_1
     )
     response.raise_for_status()
     payload = response.json()

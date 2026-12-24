@@ -3,6 +3,7 @@ import os
 import logging
 import time
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from curl_cffi import requests, CurlHttpVersion
 from bs4 import BeautifulSoup
@@ -149,118 +150,75 @@ _MACKOLIK_FEED_CACHE = {}
 _MACKOLIK_WEB_BLOCKED_UNTIL = 0.0
 
 
-def mackolik_verisini_cek(tarih):
-    """Return a hot shared snapshot; only one worker refreshes each date."""
-    key = tarih.isoformat()
-    today = datetime.now(ISTANBUL).date()
-    ttl = 45 if tarih == today else 6 * 60 * 60
-    with _MACKOLIK_CACHE_LOCK:
-        cached = _MACKOLIK_FEED_CACHE.get(key)
-        if cached and time.time() - cached[0] < ttl:
-            return copy.deepcopy(cached[1])
-        try:
-            value = _mackolik_verisini_cek_uncached(tarih)
-            _MACKOLIK_FEED_CACHE[key] = (time.time(), value)
-            # Keep only a small rolling date window in memory.
-            for old_key in list(_MACKOLIK_FEED_CACHE):
-                if old_key != key and old_key < (today - timedelta(days=7)).isoformat():
-                    _MACKOLIK_FEED_CACHE.pop(old_key, None)
-            return copy.deepcopy(value)
-        except Exception:
-            # If the provider briefly fails, keep serving the last known snapshot.
-            if cached:
-                logging.warning("Maçkolik yenilemesi başarısız; son veri kullanılıyor: %s", tarih)
-                return copy.deepcopy(cached[1])
-            raise
-
-
-def _mackolik_verisini_cek_uncached(tarih):
-    """
-    Önce Maçkolik web worker akışındaki gerçek sortOrder alanını kullanır.
-    Web servisi erişimi engellerse botun çalışmaya devam etmesi için
-    mobil livedata akışına geri döner.
-    """
-    global _MACKOLIK_WEB_BLOCKED_UNTIL
-    tarih_str = tarih.strftime("%d/%m/%Y")
+def _mackolik_web_verisini_cek(tarih_str):
     web_url = "https://www.mackolik.com/perform/p0/ajax/components/competition/livescores/json"
+    response = requests.get(
+        web_url,
+        params={"sport": "Soccer", "matchDate": tarih_str},
+        impersonate="chrome120",
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+            "Referer": "https://www.mackolik.com/index.php/canli-sonuclar",
+            "Origin": "https://www.mackolik.com"
+        },
+        timeout=30
+    )
+    response.raise_for_status()
+    payload = response.json()
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    rows = data.get("matches") or []
+    if isinstance(rows, dict):
+        rows = list(rows.values())
+    if not isinstance(rows, list):
+        raise ValueError("Web maç listesi geçersiz.")
 
-    if time.time() >= _MACKOLIK_WEB_BLOCKED_UNTIL:
-      try:
-        response = requests.get(
-            web_url,
-            params={"sport": "Soccer", "matchDate": tarih_str},
-            impersonate="chrome120",
-            headers={
-                "User-Agent": "Mozilla/5.0",
-                "Accept": "application/json, text/plain, */*",
-                "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-                "Referer": "https://www.mackolik.com/index.php/canli-sonuclar",
-                "Origin": "https://www.mackolik.com"
-            },
-            timeout=30
-        )
-        response.raise_for_status()
-        payload = response.json()
-        data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-        rows = data.get("matches") or []
-        if isinstance(rows, dict):
-            rows = list(rows.values())
-        if not isinstance(rows, list):
-            raise ValueError("Web maç listesi geçersiz.")
-
-        maclar = []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            if str(row.get("sportType") or "S").upper() not in ("S", "SOCCER", "FOOTBALL"):
-                continue
-            match_id = row.get("id")
-            sort_order = sayi_degeri(row.get("sortOrder"))
-            if match_id is None or sort_order is None:
-                continue
-            ev = str(row.get("homeTeamName") or "")
-            dep = str(row.get("awayTeamName") or "")
-            dt = tarih_saat_cevir(row.get("matchStartTime"))
-            if not ev or not dep or dt is None:
-                continue
-            iddaa_kodu = row.get("iddaaCode")
-            ht_ev = sayi_degeri(row.get("scoreHtHome"))
-            ht_dep = sayi_degeri(row.get("scoreHtAway"))
-            ft_ev = sayi_degeri(row.get("scoreHome"))
-            ft_dep = sayi_degeri(row.get("scoreAway"))
-            tamamlandi = str(row.get("state") or "").lower() == "post"
-            result = None
-            if tamamlandi and None not in (ht_ev, ht_dep, ft_ev, ft_dep):
-                if ht_dep > ht_ev and ft_ev > ft_dep:
-                    result = "2/1"
-                elif ht_ev > ht_dep and ft_dep > ft_ev:
-                    result = "1/2"
-            maclar.append({
-                "id": str(match_id),
-                "name": f"{ev} - {dep}",
-                "league": str(row.get("competitionName") or "Lig"),
-                "time": dt.strftime("%H:%M"),
-                "date": dt.strftime("%d.%m"),
-                "datetime": dt,
-                "iddaa": iddaa_kodu if iddaa_kodu not in (None, 0, "0", "") else None,
-                "order": sort_order,
-                "result": result,
-                "state": "finished" if tamamlandi else str(row.get("state") or "")
-            })
-        if maclar:
-            return len(rows), maclar
+    maclar = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("sportType") or "S").upper() not in ("S", "SOCCER", "FOOTBALL"):
+            continue
+        match_id = row.get("id")
+        sort_order = sayi_degeri(row.get("sortOrder"))
+        if match_id is None or sort_order is None:
+            continue
+        ev = str(row.get("homeTeamName") or "")
+        dep = str(row.get("awayTeamName") or "")
+        dt = tarih_saat_cevir(row.get("matchStartTime"))
+        if not ev or not dep or dt is None:
+            continue
+        iddaa_kodu = row.get("iddaaCode")
+        ht_ev = sayi_degeri(row.get("scoreHtHome"))
+        ht_dep = sayi_degeri(row.get("scoreHtAway"))
+        ft_ev = sayi_degeri(row.get("scoreHome"))
+        ft_dep = sayi_degeri(row.get("scoreAway"))
+        tamamlandi = str(row.get("state") or "").lower() == "post"
+        result = None
+        if tamamlandi and None not in (ht_ev, ht_dep, ft_ev, ft_dep):
+            if ht_dep > ht_ev and ft_ev > ft_dep:
+                result = "2/1"
+            elif ht_ev > ht_dep and ft_dep > ft_ev:
+                result = "1/2"
+        maclar.append({
+            "id": str(match_id),
+            "name": f"{ev} - {dep}",
+            "league": str(row.get("competitionName") or "Lig"),
+            "time": dt.strftime("%H:%M"),
+            "date": dt.strftime("%d.%m"),
+            "datetime": dt,
+            "iddaa": iddaa_kodu if iddaa_kodu not in (None, 0, "0", "") else None,
+            "order": sort_order,
+            "result": result,
+            "state": "finished" if tamamlandi else str(row.get("state") or "")
+        })
+    if not maclar:
         raise ValueError("Web akışında sortOrder alanlı futbol maçı bulunamadı.")
-      except Exception as error:
-        if getattr(getattr(error, "response", None), "status_code", None) == 403:
-            _MACKOLIK_WEB_BLOCKED_UNTIL = time.time() + 3600
-        logging.warning(
-            "Maçkolik web sortOrder akışına erişilemedi; mobil veri yedeğine geçiliyor: %s",
-            error
-        )
-    else:
-        logging.debug("Maçkolik web sortOrder kaynağı geçici olarak devre dışı; mobil livedata kullanılıyor.")
+    return len(rows), maclar
 
-    # Yedek kaynak: mevcut mobil livedata akışı.
+
+def _mackolik_mobil_verisini_cek(tarih, tarih_str):
     response = requests.get(
         "https://vd.mackolik.com/livedata",
         params={"group": 0} if tarih == datetime.now(ISTANBUL).date() else {"date": tarih_str},
@@ -288,11 +246,14 @@ def _mackolik_verisini_cek_uncached(tarih):
             dep = str(row[4] or "")
             saat = str(row[16] or "")
             tarih_feed = str(row[35] or tarih_str)
-            dt = datetime.strptime(f"{tarih_feed} {saat}", "%d/%m/%Y %H:%M").replace(tzinfo=ISTANBUL)
+            dt = datetime.strptime(
+                f"{tarih_feed} {saat}", "%d/%m/%Y %H:%M"
+            ).replace(tzinfo=ISTANBUL)
         except (ValueError, TypeError, IndexError):
             continue
         grup = row[36] if isinstance(row[36], list) else []
         lig_adi = str(grup[9]) if len(grup) > 9 else "Lig"
+
         def skor_ayir(value):
             if value is None:
                 return None, None
@@ -303,6 +264,7 @@ def _mackolik_verisini_cek_uncached(tarih):
                 return int(parcalar[0]), int(parcalar[1])
             except (TypeError, ValueError):
                 return None, None
+
         ht_ev, ht_dep = skor_ayir(row[7])
         ft_ev = sayi_degeri(row[29])
         ft_dep = sayi_degeri(row[30])
@@ -324,12 +286,66 @@ def _mackolik_verisini_cek_uncached(tarih):
             "date": dt.strftime("%d.%m"),
             "datetime": dt,
             "iddaa": iddaa_kodu if iddaa_kodu not in (None, 0, "0", "") else None,
+            # Mobil uygulama akışındaki ham maç sırası; sortOrder alanı değildir.
             "order": len(maclar) + 1,
             "result": result,
             "state": "finished" if tamamlandi else str(durum_kodu)
         })
     return len(rows), maclar
 
+
+def mackolik_verisini_cek(tarih):
+    """
+    Web sıralama akışı ve Maçkolik mobil uygulama akışı aynı anda çekilir.
+    Web sortOrder döndürürse resmî sıra alanı kullanılır; web engellenirse
+    mobil akışın kendi maç dizilişi korunarak bot çalışmaya devam eder.
+    """
+    tarih_str = tarih.strftime("%d/%m/%Y")
+    web_sonuc = None
+    mobil_sonuc = None
+    web_hata = None
+    mobil_hata = None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        web_future = executor.submit(_mackolik_web_verisini_cek, tarih_str)
+        mobil_future = executor.submit(
+            _mackolik_mobil_verisini_cek, tarih, tarih_str
+        )
+        try:
+            web_sonuc = web_future.result()
+        except Exception as error:
+            web_hata = error
+        try:
+            mobil_sonuc = mobil_future.result()
+        except Exception as error:
+            mobil_hata = error
+
+    if web_sonuc:
+        web_total, web_maclar = web_sonuc
+        if mobil_sonuc:
+            mobil_total, mobil_maclar = mobil_sonuc
+            mobil_ids = {m["id"] for m in mobil_maclar}
+            web_ids = {m["id"] for m in web_maclar}
+            logging.info(
+                "Maçkolik paralel kaynak karşılaştırması: web=%s mobil=%s "
+                "ortak_id=%s web_only=%s mobil_only=%s",
+                len(web_ids), len(mobil_ids), len(web_ids & mobil_ids),
+                len(web_ids - mobil_ids), len(mobil_ids - web_ids)
+            )
+        else:
+            logging.warning("Mobil uygulama akışı alınamadı: %s", mobil_hata)
+        return web_total, web_maclar
+
+    if mobil_sonuc:
+        logging.warning(
+            "Web sortOrder akışı kullanılamadı; eşzamanlı mobil uygulama "
+            "akışı kullanılıyor: %s", web_hata
+        )
+        return mobil_sonuc
+
+    raise RuntimeError(
+        f"Maçkolik kaynakları alınamadı. Web: {web_hata}; Mobil: {mobil_hata}"
+    )
 
 def snapshot_db_hazirla():
     with sqlite3.connect(BILDIRIM_DB, timeout=30) as conn:

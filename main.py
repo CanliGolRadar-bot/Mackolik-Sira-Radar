@@ -1992,10 +1992,14 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
-    # Z raporu yalnızca bugünün 00:00–23:59 aralığını kapsar.
-    # Sıra numaraları, 2/1-1/2 maçları filtrelenmeden önce tüm günlük
-    # Maçkolik kayıtları üzerinden hesaplanır.
-    tarihler = [now.date()]
+    # Z raporu bugün ve önceki iki takvim gününü kapsar.
+    # Her günün sırası rapor çalıştığında Maçkolik'ten yeniden çekilir;
+    # 2/1-1/2 filtresi uygulanmadan önce tam günlük akıştan hesaplanır.
+    tarihler = [
+        now.date() - timedelta(days=2),
+        now.date() - timedelta(days=1),
+        now.date()
+    ]
     lines = ["📌 Z RAPORU", ""]
 
     try:

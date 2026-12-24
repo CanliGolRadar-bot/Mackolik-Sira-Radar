@@ -2086,6 +2086,69 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mesaj_gonder(update, lines)
 
 
+async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    now = datetime.now(ISTANBUL)
+    tarih = now.date()
+
+    try:
+        _, maclar = await asyncio.to_thread(mackolik_verisini_cek, tarih)
+        maclar = [
+            match for match in maclar
+            if match.get("datetime") is not None
+            and match["datetime"].date() == tarih
+        ]
+
+        lig = sorted(
+            maclar,
+            key=lambda match: (
+                match.get("order") is None,
+                match.get("order") if match.get("order") is not None else 999999
+            )
+        )
+        gece = sorted(maclar, key=lambda match: match["datetime"])
+        saat = [match for match in gece if match["datetime"].hour >= 7]
+
+        siralar = {
+            "lig": {m["id"]: m["order"] for m in lig},
+            "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
+            "saat": {m["id"]: i for i, m in enumerate(saat, 1)},
+            "ters_saat": {
+                m["id"]: i for i, m in enumerate(reversed(saat), 1)
+            }
+        }
+        bulunan = {ad: [] for ad in siralar}
+
+        for match in maclar:
+            if match.get("result") not in ("2/1", "1/2"):
+                continue
+            match_id = match["id"]
+            for ad, harita in siralar.items():
+                sira = harita.get(match_id)
+                if sira is not None:
+                    bulunan[ad].append(sira)
+
+        def siralari_yaz(degerler):
+            return " - ".join(map(str, sorted(degerler))) if degerler else "Yok"
+
+        lines = [
+            "📌 GÜNLÜK Z RAPORU",
+            f"📆 {tarih.strftime('%d.%m.%Y')}",
+            f"Lig: {siralari_yaz(bulunan['lig'])}",
+            f"Gece: {siralari_yaz(bulunan['gece'])}",
+            f"Saat: {siralari_yaz(bulunan['saat'])}",
+            f"Ters Saat: {siralari_yaz(bulunan['ters_saat'])}"
+        ]
+
+    except Exception as error:
+        logging.exception("Günlük Z raporu veri hatası")
+        await update.message.reply_text(
+            f"❌ GÜNLÜK Z RAPORU HATASI\\n\\n{str(error)[:1500]}"
+        )
+        return
+
+    await mesaj_gonder(update, lines)
+
+
 # Bildirim kayıtları Railway üzerindeki /data kalıcı diskinde tutulur.
 BILDIRIM_DB = os.getenv("NOTIFY_DB_PATH", "/data/notifications.sqlite3")
 
@@ -2387,6 +2450,7 @@ async def bildirim_baslat(application):
         BotCommand("lig", "Lig bazlı sıra analizi"),
         BotCommand("dun", "Dünkü sıra analizi"),
         BotCommand("zraporu", "Z raporunu göster"),
+        BotCommand("gunlukz", "Günlük Z raporunu göster"),
         BotCommand("cs", "CS sıra analizi"),
         BotCommand("evet", "Evet örüntü analizi"),
         BotCommand("iy", "İlk yarı sıra analizi"),
@@ -2442,6 +2506,7 @@ def main():
     application.add_handler(CommandHandler("lig", lig))
     application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
+    application.add_handler(CommandHandler("gunlukz", gunlukz))
     application.add_handler(CommandHandler("cs", cs))
     application.add_handler(CommandHandler("evet", evet))
     application.add_handler(CommandHandler("iy", iy))

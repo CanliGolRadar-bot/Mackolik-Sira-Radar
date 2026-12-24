@@ -558,13 +558,15 @@ IDDAA_HEADERS = {
 
 # İddaa maç detaylarını aynı anda sınırlı sayıda iste; sunucu bağlantıyı
 # sıfırladığında kısa aralıklarla yeniden dene.
-_IDDAA_REQUEST_LIMIT = threading.BoundedSemaphore(2)
+_IDDAA_REQUEST_LIMIT = threading.BoundedSemaphore(1)
 
 
 def iddaa_json_get(url, params=None):
     for attempt in range(3):
         try:
             with _IDDAA_REQUEST_LIMIT:
+                if "/event/" in url:
+                    time.sleep(0.3)
                 response = requests.get(
                     url,
                     params=params,
@@ -672,10 +674,13 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
-        now_ts = datetime.now(ISTANBUL).timestamp()
+        now = datetime.now(ISTANBUL)
+        now_ts = now.timestamp()
+        today = now.date()
         events = [
             e for e in events if isinstance(e, dict) and not e.get("il")
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
+            and datetime.fromtimestamp(e["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL).date() == today
         ]
 
         def event_detail(event):
@@ -691,20 +696,10 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         from concurrent.futures import ThreadPoolExecutor
         loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=1) as pool:
             results = await loop.run_in_executor(
                 pool, lambda: list(pool.map(event_detail, events))
             )
-
-        if not any(kg is not None and (c1 is not None or c2 is not None) for _, kg, c1, c2 in results):
-            try:
-                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
-                results.extend(
-                    (event, *iddaa_cs_oranlari(event.get("m") or []))
-                    for event in fallback_events
-                )
-            except Exception:
-                logging.exception("Maçkolik /cs yedek oran taraması başarısız")
 
         candidates = []
         for event, kg, c1, c2 in results:
@@ -961,10 +956,13 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
-        now_ts = datetime.now(ISTANBUL).timestamp()
+        now = datetime.now(ISTANBUL)
+        now_ts = now.timestamp()
+        today = now.date()
         events = [
             e for e in events if isinstance(e, dict) and not e.get("il")
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
+            and datetime.fromtimestamp(e["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL).date() == today
         ]
 
         def event_detail(event):
@@ -989,16 +987,6 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             results = await loop.run_in_executor(
                 pool, lambda: list(pool.map(event_detail, events))
             )
-
-        if not any(ee is not None and zero_one is not None for _, ee, zero_one in results):
-            try:
-                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
-                results.extend(
-                    (event, *iddaa_evet_evet_oranlari(event.get("m") or []))
-                    for event in fallback_events
-                )
-            except Exception:
-                logging.exception("Maçkolik /evet yedek oran taraması başarısız")
 
         candidates = []
         for event, ee, zero_one in results:
@@ -1106,10 +1094,13 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
-        now_ts = datetime.now(ISTANBUL).timestamp()
+        now = datetime.now(ISTANBUL)
+        now_ts = now.timestamp()
+        today = now.date()
         events = [
             e for e in events if isinstance(e, dict) and not e.get("il")
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
+            and datetime.fromtimestamp(e["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL).date() == today
         ]
 
         def event_detail(event):
@@ -1143,20 +1134,6 @@ async def iy(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ).astimezone(ISTANBUL)
                 candidates.append((distance, event_time, event, kg, label, odd))
 
-        if not candidates:
-            try:
-                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
-                for event in fallback_events:
-                    kg, iy1, iy2 = iddaa_iy_oranlari(event.get("m") or [])
-                    if kg is None:
-                        continue
-                    for label, odd in (("İlk Yarı 1", iy1), ("İlk Yarı 2", iy2)):
-                        if odd is not None:
-                            distance = abs(kg - 2.00) + abs(odd - 2.00)
-                            event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
-                            candidates.append((distance, event_time, event, kg, label, odd))
-            except Exception:
-                logging.exception("Maçkolik /iy yedek oran taraması başarısız")
         if not candidates:
             if events:
                 event = min(events, key=lambda e: e["d"])
@@ -1240,10 +1217,13 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             {"st": 1, "type": 0, "version": 0}
         )
         events = (payload.get("data") or {}).get("events") or []
-        now_ts = datetime.now(ISTANBUL).timestamp()
+        now = datetime.now(ISTANBUL)
+        now_ts = now.timestamp()
+        today = now.date()
         events = [
             e for e in events if isinstance(e, dict) and not e.get("il")
             and isinstance(e.get("d"), (int, float)) and e["d"] > now_ts
+            and datetime.fromtimestamp(e["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL).date() == today
         ]
 
         def event_detail(event):
@@ -1280,20 +1260,6 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         ms_label, ms_odd, iy_label, iy_odd
                     ))
 
-        if not candidates:
-            try:
-                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
-                for event in fallback_events:
-                    ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(event.get("m") or [])
-                    for ms_label, ms_odd in (("MS1", ms1), ("MS2", ms2)):
-                        if ms_odd is None:
-                            continue
-                        for iy_label, iy_odd in (("İY1", iy1), ("İY2", iy2)):
-                            if iy_odd is not None:
-                                event_time = datetime.fromtimestamp(event["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL)
-                                candidates.append((abs(ms_odd - iy_odd), event_time, event, ms_label, ms_odd, iy_label, iy_odd))
-            except Exception:
-                logging.exception("Maçkolik /ms yedek oran taraması başarısız")
         if not candidates:
             if events:
                 event = min(events, key=lambda e: e["d"])

@@ -2024,10 +2024,8 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     match.get("order") if match.get("order") is not None else 999999
                 )
             )
-            gece = [
-                match for match in zaman_sirasi
-                if match["datetime"].hour < 7
-            ]
+            # Gece, günün tamamıdır: 00:00–23:59.
+            gece = zaman_sirasi
             saat = [
                 match for match in zaman_sirasi
                 if match["datetime"].hour >= 7
@@ -2052,11 +2050,10 @@ async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if match.get("result") not in ("2/1", "1/2"):
                     continue
 
-                gece_macimi = match["datetime"].hour < 7
-                kategoriler = ["lig"]
-                if gece_macimi:
-                    kategoriler.extend(("gece", "gece_ters"))
-                else:
+                # Her maç Gece ve Gece Ters kapsamındadır.
+                # Saat ise bunun 07:00–23:59 alt kümesidir.
+                kategoriler = ["lig", "gece", "gece_ters"]
+                if match["datetime"].hour >= 7:
                     kategoriler.append("saat")
 
                 for kategori in kategoriler:
@@ -2106,10 +2103,8 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
 
         gunun_zaman_sirasi = sorted(maclar, key=lambda match: match["datetime"])
-        gece = [
-            match for match in gunun_zaman_sirasi
-            if match["datetime"].hour < 7
-        ]
+        # Gece, günün tamamıdır: 00:00–23:59.
+        gece = gunun_zaman_sirasi
         saat = [
             match for match in gunun_zaman_sirasi
             if match["datetime"].hour >= 7
@@ -2138,12 +2133,11 @@ async def gunlukz(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 continue
 
             match_id = match["id"]
-            gece_macimi = match["datetime"].hour < 7
-            if gece_macimi:
-                for ad in ("gece", "gece_ters"):
-                    sira = siralar[ad].get(match_id)
-                    if sira is not None:
-                        bulunan[ad].append(sira)
+            # Her maç Gece ve Gece Ters'e girer.
+            for ad in ("gece", "gece_ters"):
+                sira = siralar[ad].get(match_id)
+                if sira is not None:
+                    bulunan[ad].append(sira)
 
             sira = siralar["lig"].get(match_id)
             if sira is not None:

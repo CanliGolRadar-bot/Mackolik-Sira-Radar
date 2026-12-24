@@ -1206,6 +1206,48 @@ def iddaa_ms_iy_oranlari(markets):
     return ms1, ms2, iy1, iy2
 
 
+def mackolik_ms_oran_haritasi():
+    """Maçkolik canlı akışındaki doğrulanmış MS 1-X-2 oranlarını eşleştirir."""
+    response = requests.get(
+        MACKOLIK_URL,
+        params={"group": 0},
+        impersonate="chrome120",
+        headers=HEADERS,
+        timeout=30
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("m") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("Maçkolik canlı oran akışı geçersiz.")
+
+    sonuc = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) <= 20 or row[23] != 1:
+            continue
+        if row[14] in (None, 0, "0", "") or str(row[5]) not in ("0", "12"):
+            continue
+        try:
+            dt = datetime.strptime(
+                f"{row[35]} {row[16]}", "%d/%m/%Y %H:%M"
+            ).replace(tzinfo=ISTANBUL)
+            oranlar = tuple(oran_float(row[i]) for i in (18, 19, 20))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if dt <= datetime.now(ISTANBUL):
+            continue
+        ev = iddaa_metin_normalize(row[2])
+        dep = iddaa_metin_normalize(row[4])
+        if not ev or not dep:
+            continue
+        sonuc[(ev, dep, dt.date())] = {
+            "ms1": oranlar[0] if oranlar[0] and oranlar[0] > 1.0 else None,
+            "msx": oranlar[1] if oranlar[1] and oranlar[1] > 1.0 else None,
+            "ms2": oranlar[2] if oranlar[2] and oranlar[2] > 1.0 else None
+        }
+    return sonuc
+
+
 async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """MS1/MS2 ile İY1/İY2 oranları arasındaki farkı en düşük olan maçı bulur."""
     try:
@@ -1223,22 +1265,48 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             and datetime.fromtimestamp(e["d"], tz=ZoneInfo("UTC")).astimezone(ISTANBUL).date() == today
         ]
 
+        try:
+            mackolik_ms = await asyncio.to_thread(mackolik_ms_oran_haritasi)
+            logging.info("Maçkolik /ms doğrudan oranları: %s maç", len(mackolik_ms))
+        except Exception:
+            logging.exception("Maçkolik /ms canlı oranları alınamadı; İddaa MS oranı yedeği kullanılacak.")
+            mackolik_ms = {}
+
         def event_detail(event):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m") or (detail.get("data") or {}).get("markets")
                 if markets is None:
                     markets = event.get("m") or []
-                return (event, *iddaa_ms_iy_oranlari(markets))
+                ms1, ms2, iy1, iy2 = iddaa_ms_iy_oranlari(markets)
             except Exception:
-                return event, None, None, None, None
+                ms1, ms2, iy1, iy2 = None, None, None, None
+
+            event_date = datetime.fromtimestamp(
+                event["d"], tz=ZoneInfo("UTC")
+            ).astimezone(ISTANBUL).date()
+            key = (
+                iddaa_metin_normalize(event.get("hn")),
+                iddaa_metin_normalize(event.get("an")),
+                event_date
+            )
+            direct = mackolik_ms.get(key)
+            ms_source = "İddaa"
+            if direct:
+                if direct.get("ms1") is not None:
+                    ms1 = direct["ms1"]
+                    ms_source = "Maçkolik"
+                if direct.get("ms2") is not None:
+                    ms2 = direct["ms2"]
+                    ms_source = "Maçkolik" if ms_source == "İddaa" else ms_source
+            return event, ms1, ms2, iy1, iy2, ms_source
 
         results = await asyncio.gather(*[
             asyncio.to_thread(event_detail, event) for event in events
         ])
 
         candidates = []
-        for event, ms1, ms2, iy1, iy2 in results:
+        for event, ms1, ms2, iy1, iy2, ms_source in results:
             for ms_label, ms_odd in (("MS1", ms1), ("MS2", ms2)):
                 if ms_odd is None:
                     continue
@@ -1274,12 +1342,13 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
             candidates, key=lambda x: (x[0], x[1])
         )
         lines = [
-            "🎯 İDDAA.COM /MS — EN YAKIN ORAN",
+            "🎯 MAÇKOLİK / İDDAA /MS — EN YAKIN ORAN",
             f"🏟 {event.get('hn') or 'Ev sahibi'} - {event.get('an') or 'Deplasman'}",
             f"🏆 {event.get('cn') or ''}",
             f"📅 {event_time.strftime('%d.%m.%Y')}  🕒 {event_time.strftime('%H:%M')}",
-            f"{ms_label}: {ms_odd:.2f}",
-            f"{iy_label}: {iy_odd:.2f}",            f"İki oran arasındaki fark: {difference:.2f}"
+            f"{ms_label} ({ms_source}): {ms_odd:.2f}",
+            f"{iy_label} (İddaa): {iy_odd:.2f}",
+            f"İki oran arasındaki fark: {difference:.2f}"
         ]
         await mesaj_gonder(update, lines)
     except Exception:

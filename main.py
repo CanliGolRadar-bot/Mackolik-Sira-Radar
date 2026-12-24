@@ -171,10 +171,9 @@ def mackolik_verisini_cek(tarih):
     rows = payload.get("m") or []
     maclar = []
     iddaa_total = 0
-    # Maçkolik ekranda futbol maçlarını 0'dan başlayan sıra ile gösterir.
-    # Ham akışta başka sporlar da bulunabildiği için sıra yalnızca futbol
-    # kayıtları kabul edildikten sonra artırılır.
-    futbol_sira = 0
+    # Maçkolik sıra numarası 1'den başlar. Ham akıştaki diğer sporlar
+    # sayılmaz; sıra yalnızca futbol kayıtları kabul edildikten sonra artırılır.
+    futbol_sira = 1
     for row in rows:
         if not isinstance(row, list) or len(row) <= 36:
             continue

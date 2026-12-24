@@ -696,6 +696,16 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 pool, lambda: list(pool.map(event_detail, events))
             )
 
+        if not any(kg is not None and (c1 is not None or c2 is not None) for _, kg, c1, c2 in results):
+            try:
+                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
+                results.extend(
+                    (event, *iddaa_cs_oranlari(event.get("m") or []))
+                    for event in fallback_events
+                )
+            except Exception:
+                logging.exception("Maçkolik /cs yedek oran taraması başarısız")
+
         candidates = []
         for event, kg, c1, c2 in results:
             if kg is None:
@@ -874,7 +884,7 @@ def mackolik_oran_etkinliklerini_getir():
             continue
         upcoming.append(row)
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(mackolik_mac_oranlarini_cek, upcoming))
     usable = [event for event in results if event is not None]
     logging.info(
@@ -979,6 +989,16 @@ async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
             results = await loop.run_in_executor(
                 pool, lambda: list(pool.map(event_detail, events))
             )
+
+        if not any(ee is not None and zero_one is not None for _, ee, zero_one in results):
+            try:
+                fallback_events = await asyncio.to_thread(mackolik_oran_etkinliklerini_getir)
+                results.extend(
+                    (event, *iddaa_evet_evet_oranlari(event.get("m") or []))
+                    for event in fallback_events
+                )
+            except Exception:
+                logging.exception("Maçkolik /evet yedek oran taraması başarısız")
 
         candidates = []
         for event, ee, zero_one in results:

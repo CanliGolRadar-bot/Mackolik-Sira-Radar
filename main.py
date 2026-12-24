@@ -1992,84 +1992,91 @@ async def uc_luk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def zraporu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     now = datetime.now(ISTANBUL)
-    # Z raporu bugün ve önceki iki takvim gününü kapsar.
-    # Her günün sırası rapor çalıştığında Maçkolik'ten yeniden çekilir;
-    # 2/1-1/2 filtresi uygulanmadan önce tam günlük akıştan hesaplanır.
+    # Son üç gün tek havuzda birleştirilir; tarihe göre ayrı rapor üretilmez.
     tarihler = [
         now.date() - timedelta(days=2),
         now.date() - timedelta(days=1),
         now.date()
     ]
-    lines = ["📌 Z RAPORU", ""]
 
     try:
-        for tarih in tarihler:
-            # Z Raporu sabit Salı/Cuma sırasını kullanmaz; Maçkolik'ten
-            # her çalıştırıldığında canlı veriyi çeker ve yalnızca seçilen
-            # takvim gününe ait maçları rapora alır.
-            _, tum_maclar = await asyncio.to_thread(
-                mackolik_verisini_cek, tarih
-            )
-            maclar = [
-                match for match in tum_maclar
+        gunluk_maclar = await asyncio.gather(*[
+            asyncio.to_thread(mackolik_verisini_cek, tarih)
+            for tarih in tarihler
+        ])
+        maclar = []
+        for tarih, (_, gunun_maclari) in zip(tarihler, gunluk_maclar):
+            maclar.extend(
+                match for match in gunun_maclari
                 if match.get("datetime") is not None
                 and match["datetime"].date() == tarih
-            ]
-            lig, saat, _ = siralamalari_olustur(maclar)
+            )
 
-            # Gece: 00:00–23:59 arasındaki bütün maçlar.
-            # Saat: 07:00–23:59 aralığındaki maçlar; kendi içinde 1'den başlar.
-            gece = saat
-            saat07 = [m for m in gece if m["datetime"].hour >= 7]
+        # Üç günün maçları tek sıralama havuzunda değerlendirilir.
+        lig = sorted(
+            maclar,
+            key=lambda match: (
+                match.get("datetime") is None,
+                match.get("datetime")
+            )
+        )
+        gece = sorted(
+            maclar,
+            key=lambda match: match["datetime"]
+        )
+        saat07 = [
+            match for match in gece
+            if match["datetime"].hour >= 7
+        ]
 
-            duz_haritalar = {
-                "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
-                "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
-                "saat": {m["id"]: i for i, m in enumerate(saat07, 1)}
+        duz_haritalar = {
+            "lig": {m["id"]: i for i, m in enumerate(lig, 1)},
+            "gece": {m["id"]: i for i, m in enumerate(gece, 1)},
+            "saat": {m["id"]: i for i, m in enumerate(saat07, 1)}
+        }
+        ters_haritalar = {
+            "saat": {
+                m["id"]: i for i, m in enumerate(reversed(saat07), 1)
+            },
+            "gece": {
+                m["id"]: i for i, m in enumerate(reversed(gece), 1)
+            },
+            "lig": {
+                m["id"]: i for i, m in enumerate(reversed(lig), 1)
             }
-            ters_haritalar = {
-                "saat": {
-                    m["id"]: i for i, m in enumerate(reversed(saat07), 1)
-                },
-                "gece": {
-                    m["id"]: i for i, m in enumerate(reversed(gece), 1)
-                },
-                "lig": {
-                    m["id"]: i for i, m in enumerate(reversed(lig), 1)
-                }
-            }
+        }
 
-            sonuc_maclari = [
-                match for match in maclar
-                if match["result"] in ("2/1", "1/2")
-            ]
-            saat_sonuclari = [
-                match for match in sonuc_maclari
-                if match["datetime"].hour >= 7
-            ]
+        sonuc_maclari = [
+            match for match in maclar
+            if match["result"] in ("2/1", "1/2")
+        ]
+        saat_sonuclari = [
+            match for match in sonuc_maclari
+            if match["datetime"].hour >= 7
+        ]
 
-            def siralar_yaz(harita, liste):
-                degerler = sorted(
-                    harita[match["id"]]
-                    for match in liste
-                    if match["id"] in harita
-                )
-                return " | ".join(map(str, degerler)) if degerler else "Yok"
+        def siralar_yaz(harita, liste):
+            degerler = sorted(
+                harita[match["id"]]
+                for match in liste
+                if match["id"] in harita
+            )
+            return " | ".join(map(str, degerler)) if degerler else "Yok"
 
-            lines.extend([
-                f"📅 {tarih.strftime('%d.%m.%Y')}",
-                "🔵 DÜZ",
-                f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
-                f"🔵 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
-                f"🌙 Gece: {siralar_yaz(duz_haritalar['gece'], sonuc_maclari)}",
-                f"🔵 Saat: {siralar_yaz(duz_haritalar['saat'], saat_sonuclari)}",
-                "",
-                "🟠 TERS",
-                f"🟠 Ters Saat: {siralar_yaz(ters_haritalar['saat'], saat_sonuclari)}",
-                f"🟠 Ters Gece: {siralar_yaz(ters_haritalar['gece'], sonuc_maclari)}",
-                f"🔴 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}",
-                ""
-            ])
+        lines = [
+            "📌 Z RAPORU",
+            "📆 Son 3 gün birleşik sıralama",
+            "🔵 DÜZ",
+            f"🔢 2/1 - 1/2 Toplam: {len(sonuc_maclari)}",
+            f"🔵 Lig: {siralar_yaz(duz_haritalar['lig'], sonuc_maclari)}",
+            f"🌙 Gece: {siralar_yaz(duz_haritalar['gece'], sonuc_maclari)}",
+            f"🔵 Saat: {siralar_yaz(duz_haritalar['saat'], saat_sonuclari)}",
+            "",
+            "🟠 TERS",
+            f"🟠 Ters Saat: {siralar_yaz(ters_haritalar['saat'], saat_sonuclari)}",
+            f"🟠 Ters Gece: {siralar_yaz(ters_haritalar['gece'], sonuc_maclari)}",
+            f"🔴 Ters Lig: {siralar_yaz(ters_haritalar['lig'], sonuc_maclari)}"
+        ]
 
     except Exception as error:
         logging.exception("Z raporu veri hatası")

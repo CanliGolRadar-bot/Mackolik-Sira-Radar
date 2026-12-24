@@ -642,7 +642,8 @@ def iddaa_cs_oranlari(markets):
             and option_names.intersection({"x2", "beraberlik2", "beraberlikx2"})
         )
         is_double_chance = (
-            (str(market_type) == "1" and str(sub_type) == "2")
+            (str(market_type) == "2" and str(sub_type) == "92")
+            or (str(market_type) == "1" and str(sub_type) == "2")
             or "ciftesans" in market_name
             or "doublechance" in market_name
             or has_double_chance_options
@@ -687,7 +688,8 @@ async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 detail = iddaa_json_get(f"{IDDAA_SPORTSBOOK_URL}/event/{event['i']}")
                 markets = (detail.get("data") or {}).get("m") or (detail.get("data") or {}).get("markets")
-                if markets is None:
+                # Detay cevabı boş liste döndürürse maç listesindeki marketlere de bak.
+                if not markets:
                     markets = event.get("m") or []
                 kg, c1, c2 = iddaa_cs_oranlari(markets)
                 return event, kg, c1, c2

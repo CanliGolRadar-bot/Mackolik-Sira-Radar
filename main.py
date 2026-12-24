@@ -3,6 +3,7 @@ import os
 import logging
 import time
 import threading
+import copy
 from curl_cffi import requests, CurlHttpVersion
 from bs4 import BeautifulSoup
 import sqlite3
@@ -143,16 +144,48 @@ def mac_sonucu(match):
     return None
 
 
+_MACKOLIK_CACHE_LOCK = threading.RLock()
+_MACKOLIK_FEED_CACHE = {}
+_MACKOLIK_WEB_BLOCKED_UNTIL = 0.0
+
+
 def mackolik_verisini_cek(tarih):
+    """Return a hot shared snapshot; only one worker refreshes each date."""
+    key = tarih.isoformat()
+    today = datetime.now(ISTANBUL).date()
+    ttl = 45 if tarih == today else 6 * 60 * 60
+    with _MACKOLIK_CACHE_LOCK:
+        cached = _MACKOLIK_FEED_CACHE.get(key)
+        if cached and time.time() - cached[0] < ttl:
+            return copy.deepcopy(cached[1])
+        try:
+            value = _mackolik_verisini_cek_uncached(tarih)
+            _MACKOLIK_FEED_CACHE[key] = (time.time(), value)
+            # Keep only a small rolling date window in memory.
+            for old_key in list(_MACKOLIK_FEED_CACHE):
+                if old_key != key and old_key < (today - timedelta(days=7)).isoformat():
+                    _MACKOLIK_FEED_CACHE.pop(old_key, None)
+            return copy.deepcopy(value)
+        except Exception:
+            # If the provider briefly fails, keep serving the last known snapshot.
+            if cached:
+                logging.warning("Maçkolik yenilemesi başarısız; son veri kullanılıyor: %s", tarih)
+                return copy.deepcopy(cached[1])
+            raise
+
+
+def _mackolik_verisini_cek_uncached(tarih):
     """
     Önce Maçkolik web worker akışındaki gerçek sortOrder alanını kullanır.
     Web servisi erişimi engellerse botun çalışmaya devam etmesi için
     mobil livedata akışına geri döner.
     """
+    global _MACKOLIK_WEB_BLOCKED_UNTIL
     tarih_str = tarih.strftime("%d/%m/%Y")
     web_url = "https://www.mackolik.com/perform/p0/ajax/components/competition/livescores/json"
 
-    try:
+    if time.time() >= _MACKOLIK_WEB_BLOCKED_UNTIL:
+      try:
         response = requests.get(
             web_url,
             params={"sport": "Soccer", "matchDate": tarih_str},
@@ -217,11 +250,15 @@ def mackolik_verisini_cek(tarih):
         if maclar:
             return len(rows), maclar
         raise ValueError("Web akışında sortOrder alanlı futbol maçı bulunamadı.")
-    except Exception as error:
+      except Exception as error:
+        if getattr(getattr(error, "response", None), "status_code", None) == 403:
+            _MACKOLIK_WEB_BLOCKED_UNTIL = time.time() + 3600
         logging.warning(
             "Maçkolik web sortOrder akışına erişilemedi; mobil veri yedeğine geçiliyor: %s",
             error
         )
+    else:
+        logging.debug("Maçkolik web sortOrder kaynağı geçici olarak devre dışı; mobil livedata kullanılıyor.")
 
     # Yedek kaynak: mevcut mobil livedata akışı.
     response = requests.get(
@@ -2608,6 +2645,16 @@ async def bildirimleri_tara(application):
             logging.exception("Bildirim döngüsünde beklenmeyen hata.")
 
 
+async def mackolik_cache_worker():
+    """Keep today's feed warm so Telegram commands can answer from memory."""
+    while True:
+        try:
+            await asyncio.to_thread(mackolik_verisini_cek, datetime.now(ISTANBUL).date())
+        except Exception:
+            logging.exception("Maçkolik arka plan önbellek yenilemesi başarısız")
+        await asyncio.sleep(20)
+
+
 async def bildirim_baslat(application):
     await application.bot.set_my_commands([
         BotCommand("start", "Botu başlat ve komutları göster"),
@@ -2635,20 +2682,24 @@ async def bildirim_baslat(application):
     ])
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     bildirim_db_hazirla()
-    # Sıra sabitlenmez; komutlar çalıştıkları anda Maçkolik'ten çeker.
-    application.bot_data["bildirim_task"] = asyncio.create_task(
-        bildirimleri_tara(application)
-    )
+    # İlk veriyi komutlar kullanılmadan yükle; sonraki yenilemeler arka planda.
+    try:
+        await asyncio.to_thread(mackolik_verisini_cek, datetime.now(ISTANBUL).date())
+    except Exception:
+        logging.exception("Maçkolik ilk önbellek yüklemesi başarısız")
+    application.bot_data["mackolik_cache_task"] = asyncio.create_task(mackolik_cache_worker())
+    application.bot_data["bildirim_task"] = asyncio.create_task(bildirimleri_tara(application))
 
 
 async def bildirim_durdur(application):
-    task = application.bot_data.get("bildirim_task")
-    if task is not None:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+    for task_name in ("bildirim_task", "mackolik_cache_task"):
+        task = application.bot_data.get(task_name)
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 

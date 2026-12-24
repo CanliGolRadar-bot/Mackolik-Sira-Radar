@@ -786,68 +786,107 @@ def mackolik_metin_slug(value):
 
 
 def mackolik_mac_oranlarini_cek(row):
-    """Maçkolik maç detayındaki açılmış marketleri ortak market yapısına çevirir."""
+    """Maçkolik'in güncel ve arşiv maç detaylarından gerçek market oranlarını okur."""
+    match_id = str(row[0])
+    home = str(row[2] or "")
+    away = str(row[4] or "")
+    league_data = row[36] if len(row) > 36 and isinstance(row[36], list) else []
+    league = str(league_data[9]) if len(league_data) > 9 else "Maçkolik"
+    date_text = str(row[35] or "")
+    time_text = str(row[16] or "")
     try:
-        match_id = str(row[0])
-        home = str(row[2] or "")
-        away = str(row[4] or "")
-        league_data = row[36] if len(row) > 36 and isinstance(row[36], list) else []
-        league = str(league_data[9]) if len(league_data) > 9 else "Maçkolik"
-        date_text = str(row[35] or "")
-        time_text = str(row[16] or "")
         match_dt = datetime.strptime(
             f"{date_text} {time_text}", "%d/%m/%Y %H:%M"
         ).replace(tzinfo=ISTANBUL)
-        slug = f"{mackolik_metin_slug(home)}-vs-{mackolik_metin_slug(away)}"
-        url = f"https://www.mackolik.com/mac/{slug}/iddaa/{match_id}"
-        response = requests.get(
-            url, impersonate="chrome120", headers=HEADERS, timeout=25
-        )
-        response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-        market_list = soup.find("ul", class_="widget-iddaa-markets__markets-list")
-        if market_list is None:
-            return None
-        headings = [
-            h.get_text(" ", strip=True)
-            for h in market_list.find_all("h2")
-        ]
-        containers = market_list.find_all(
-            "div",
-            class_="widget-base__content widget-iddaa-markets__market-content"
-        )
-        markets = []
-        for index, container in enumerate(containers):
-            title = headings[index] if index < len(headings) else ""
-            options = []
-            option_list = container.find("ul")
-            if option_list is None:
-                continue
-            for item in option_list.find_all("li"):
-                spans = [
-                    span.get_text(" ", strip=True)
-                    for span in item.find_all("span")
-                ]
-                for pos in range(0, len(spans) - 1, 2):
-                    odd = oran_float(spans[pos + 1])
-                    if odd is not None and odd > 1.0:
-                        options.append({"n": spans[pos], "odd": odd})
-            if options:
-                markets.append({"n": title, "o": options})
-        if not markets:
-            return None
-        return {
-            "i": match_id,
-            "d": match_dt.timestamp(),
-            "hn": home,
-            "an": away,
-            "cn": league,
-            "m": markets
-        }
-    except Exception:
-        logging.exception("Maçkolik yedek oran sayfası okunamadı.")
-        return None
+    except (TypeError, ValueError):
+        match_dt = datetime.now(ISTANBUL)
 
+    slug = f"{mackolik_metin_slug(home)}-{mackolik_metin_slug(away)}"
+    urls = [
+        f"https://arsiv.mackolik.com/Futbol-Mac/{match_id}/{slug}",
+        f"https://arsiv.mackolik.com/Match/Default.aspx?id={match_id}",
+        f"https://www.mackolik.com/mac/{slug}/iddaa/{match_id}",
+    ]
+    last_status = None
+    for url in urls:
+        try:
+            response = requests.get(
+                url, impersonate="chrome120", headers=HEADERS, timeout=20,
+                allow_redirects=True
+            )
+            last_status = response.status_code
+            if response.status_code != 200:
+                continue
+            soup = BeautifulSoup(response.text, "html.parser")
+            market_list = soup.find(
+                "ul", class_="widget-iddaa-markets__markets-list"
+            )
+            markets = []
+            if market_list is not None:
+                headings = [
+                    h.get_text(" ", strip=True)
+                    for h in market_list.find_all("h2")
+                ]
+                containers = market_list.find_all(
+                    "div",
+                    class_="widget-base__content widget-iddaa-markets__market-content"
+                )
+                for index, container in enumerate(containers):
+                    title = headings[index] if index < len(headings) else ""
+                    options = []
+                    option_list = container.find("ul")
+                    if option_list is None:
+                        continue
+                    for item in option_list.find_all("li"):
+                        spans = [
+                            span.get_text(" ", strip=True)
+                            for span in item.find_all("span")
+                        ]
+                        for pos in range(0, len(spans) - 1, 2):
+                            odd = oran_float(spans[pos + 1])
+                            if odd is not None and odd > 1.0:
+                                options.append({"n": spans[pos], "odd": odd})
+                    if options:
+                        markets.append({"n": title, "o": options})
+
+            # Eski arşiv görünümündeki market tablolarını da oku.
+            if not markets:
+                for table in soup.find_all("table", class_="iddaa-ms-h"):
+                    title_cells = table.find_all(["th", "h2"])
+                    title = " ".join(
+                        cell.get_text(" ", strip=True) for cell in title_cells
+                    ).strip()
+                    options = []
+                    for tr in table.find_all("tr"):
+                        if "iddaa-tab-alt" in (tr.get("class") or []):
+                            continue
+                        cells = tr.find_all("td")
+                        values = [cell.get_text(" ", strip=True) for cell in cells]
+                        if len(values) >= 2:
+                            for pos in range(0, len(values) - 1, 2):
+                                odd = oran_float(values[pos + 1])
+                                if odd is not None and odd > 1.0:
+                                    options.append({"n": values[pos], "odd": odd})
+                    if title and options:
+                        markets.append({"n": title, "o": options})
+
+            if markets:
+                logging.info(
+                    "Maçkolik market detayı alındı: %s | %s | market=%s | url=%s",
+                    home, away, len(markets), url
+                )
+                return {
+                    "i": match_id, "d": match_dt.timestamp(),
+                    "hn": home, "an": away, "cn": league, "m": markets
+                }
+        except Exception:
+            logging.exception("Maçkolik detay URL denemesi başarısız: %s", url)
+
+    logging.warning(
+        "Maçkolik detay marketi alınamadı: %s - %s | son_http=%s",
+        home, away, last_status
+    )
+    return None
 
 def mackolik_oran_etkinliklerini_getir():
     """İddaa API oranları eşleşmezse Maçkolik'in kendi maç detayını kullanır."""

@@ -678,7 +678,7 @@ IDDAA_HEADERS = {
 
 # İddaa maç detaylarını aynı anda sınırlı sayıda iste; sunucu bağlantıyı
 # sıfırladığında kısa aralıklarla yeniden dene.
-_IDDAA_REQUEST_LIMIT = threading.BoundedSemaphore(1)
+_IDDAA_REQUEST_LIMIT = threading.BoundedSemaphore(3)
 
 
 def iddaa_json_get(url, params=None):
@@ -789,6 +789,7 @@ def iddaa_cs_oranlari(markets):
 
 async def cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """KG Yok ve Çifte Şans oranlarında 1.90 hedefine en yakın maçı bulur."""
+    await update.message.reply_text("⏳ /cs analizi başladı, oranlar taranıyor...")
     try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
@@ -1108,6 +1109,7 @@ def iddaa_evet_evet_oranlari(markets):
 
 async def evet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Doğru İddaa marketlerinde Evet/Evet < 0-1 Gol olan en yakın maçı bulur."""
+    await update.message.reply_text("⏳ /evet analizi başladı, oranlar taranıyor...")
     try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",
@@ -1405,6 +1407,7 @@ def mackolik_ms_oran_haritasi():
 
 async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """MS1/MS2 ile İY1/İY2 oranları arasındaki farkı en düşük olan maçı bulur."""
+    await update.message.reply_text("⏳ /ms analizi başladı, oranlar taranıyor...")
     try:
         payload = await asyncio.to_thread(
             iddaa_json_get, f"{IDDAA_SPORTSBOOK_URL}/events",

@@ -1514,12 +1514,8 @@ async def ms(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("HATA")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat_id = update.effective_chat.id
-    bildirim_db_hazirla()
-    with sqlite3.connect(BILDIRIM_DB) as conn:
-        conn.execute("INSERT OR IGNORE INTO subscribers (chat_id) VALUES (?)", (chat_id,))
     await update.message.reply_text(
-        "⚽ MACKOLİK SIRA RADAR MENÜSÜ",
+        "⚽ MACKOLİK SIRA RADAR\n\n/zraporu — Z Raporu\n/gunlukz — Günlük Z Raporu",
         reply_markup=ReplyKeyboardRemove(),
     )
 
@@ -2699,49 +2695,10 @@ async def mackolik_cache_worker():
 
 async def bildirim_baslat(application):
     await application.bot.set_my_commands([
-        BotCommand("start", "Botu başlat ve komutları göster"),
-        BotCommand("test", "Maçkolik veri bağlantısını test et"),
-        BotCommand("aralik", "Tam sıra boşluğu oluşturan maçlar"),
-        BotCommand("eslesme", "Üç sıralamadan ikisi eşleşen maçlar"),
-        BotCommand("2li", "Çapraz ikili sıra eşleşmeleri"),
-        BotCommand("3luk", "Son üç günün sıra boşlukları"),
-        BotCommand("lig", "Lig bazlı sıra analizi"),
-        BotCommand("dun", "Dünkü sıra analizi"),
-        BotCommand("zraporu", "Z raporunu göster"),
-        BotCommand("gunlukz", "Günlük Z raporunu göster"),
-        BotCommand("cs", "CS sıra analizi"),
-        BotCommand("evet", "Evet örüntü analizi"),
-        BotCommand("iy", "İlk yarı sıra analizi"),
-        BotCommand("ms", "Maç sonu sıra analizi"),
-        BotCommand("1", "Eşleşme analizi"),
-        BotCommand("2", "Lig analizi"),
-        BotCommand("3", "2/1 ve 1/2 adayları"),
-        BotCommand("4", "Ters saat ve lig eşleşmesi"),
-        BotCommand("5", "Aralık analizi"),
-        BotCommand("6", "İkili çapraz eşleşme"),
-        BotCommand("7", "Üçlü eşleşme"),
-        BotCommand("8", "Dünkü sıra analizi"),
+        BotCommand("zraporu", "Z Raporu"),
+        BotCommand("gunlukz", "Günlük Z Raporu"),
     ])
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
-    bildirim_db_hazirla()
-    # İlk veriyi komutlar kullanılmadan yükle; sonraki yenilemeler arka planda.
-    try:
-        await asyncio.to_thread(mackolik_verisini_cek, datetime.now(ISTANBUL).date())
-    except Exception:
-        logging.exception("Maçkolik ilk önbellek yüklemesi başarısız")
-    application.bot_data["mackolik_cache_task"] = asyncio.create_task(mackolik_cache_worker())
-    application.bot_data["bildirim_task"] = asyncio.create_task(bildirimleri_tara(application))
-
-
-async def bildirim_durdur(application):
-    for task_name in ("bildirim_task", "mackolik_cache_task"):
-        task = application.bot_data.get(task_name)
-        if task is not None:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
 
 
 
@@ -2755,34 +2712,12 @@ def main():
         Application.builder()
         .token(TOKEN)
         .post_init(bildirim_baslat)
-        .post_shutdown(bildirim_durdur)
         .build()
     )
 
     application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("test", test))
-    application.add_handler(CommandHandler("aralik", aralik))
-    application.add_handler(CommandHandler("eslesme", eslesme))
-    application.add_handler(CommandHandler("2li", ikili))
-    application.add_handler(CommandHandler("3luk", uc_luk))
-    application.add_handler(CommandHandler("lig", lig))
-    application.add_handler(CommandHandler("dun", dun))
     application.add_handler(CommandHandler("zraporu", zraporu))
     application.add_handler(CommandHandler("gunlukz", gunlukz))
-    application.add_handler(CommandHandler("cs", cs))
-    application.add_handler(CommandHandler("evet", evet))
-    application.add_handler(CommandHandler("iy", iy))
-    application.add_handler(CommandHandler("ms", ms))
-
-    # Sayısal komut kısayolları; menüde listelenen tüm numaralar kayıtlıdır.
-    application.add_handler(CommandHandler("1", eslesme))
-    application.add_handler(CommandHandler("2", lig))
-    application.add_handler(CommandHandler("3", adaylar))
-    application.add_handler(CommandHandler("4", ters_saat_lig))
-    application.add_handler(CommandHandler("5", aralik))
-    application.add_handler(CommandHandler("6", ikili))
-    application.add_handler(CommandHandler("7", uc_luk))
-    application.add_handler(CommandHandler("8", dun))
 
     application.run_polling(drop_pending_updates=True)
 
